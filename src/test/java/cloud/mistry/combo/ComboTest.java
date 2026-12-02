@@ -217,6 +217,25 @@ public class ComboTest
     }
 
     @org.junit.jupiter.api.Test
+    public void testEveryDictionaryWordIsFoundFromItsOwnNumber() throws java.io.IOException
+    {
+        // Read the dictionary independently of Combo, then check both directions agree for every word.
+        List<String> words = java.nio.file.Files.readAllLines(Path.of("words"), java.nio.charset.StandardCharsets.ISO_8859_1)
+                .stream()
+                .filter(line -> line.matches("[A-Za-z]{6}"))
+                .map(line -> line.toUpperCase(Locale.ROOT))
+                .distinct()
+                .toList();
+        assertEquals(17462, words.size(), "the repo's words file has 17,462 distinct 6-letter words");
+
+        for( String word : words )
+        {
+            String number = combo.lookupWord(word).stream().map(String::valueOf).collect(java.util.stream.Collectors.joining());
+            assertTrue(combo.lookupNumber(number).contains(word), () -> word + " not returned for " + number);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
     public void testLookupNumberFindsAllMatchingWords()
     {
         assertEquals(Arrays.asList("HAMMER", "HUMMER", "RAMMER", "RUMMER"), combo.lookupNumber("813358"));

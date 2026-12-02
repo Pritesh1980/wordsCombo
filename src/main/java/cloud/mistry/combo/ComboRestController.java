@@ -38,24 +38,11 @@ class ComboRestController
         return ResponseEntity.ok("Combo Analysis ready to rock and roll - 2020!");
     }
 
-    @GetMapping("/combo/words")
-    String wordsIndex()
-    {
-        return "At /combo/words";
-    }
-
-
     @Operation(summary = "Takes in a 6 letter word and returns the numerical pattern for it.")
     @GetMapping("/combo/words/{word}")
     List<Integer> lookupWord(@PathVariable("word") String word)
     {
         return myCombo.lookupWord(word);
-    }
-
-    @GetMapping("/combo/numbers")
-    String numbersIndex()
-    {
-        return "At /combo/numbers";
     }
 
     @Operation(summary = "Converts a 6 digit number into the real words that could have produced it.")

@@ -1,16 +1,18 @@
 package cloud.mistry.combo;
 
+import java.nio.file.Path;
 import java.util.stream.IntStream;
 
 
 /**
  * Not a unit test: run main() by hand to time all 1,000,000 number lookups.
+ * Optional argument: the dictionary file (defaults to the repo's words file).
  */
 public class StressRunner
 {
     public static void main(String[] args)
     {
-        final Combo combo = new Combo();
+        final Combo combo = new Combo(Path.of(args.length > 0 ? args[0] : "words"));
         // Do all 1,000,000 combinations of numbers and time it
 
         long startTime = System.nanoTime();

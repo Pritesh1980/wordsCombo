@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -16,6 +17,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Uses the dictionary checked into the repo, so results are the same on every machine (CI has no /usr/share/dict/words).
+// Throw the Spring context away afterwards. Each test class needs its own context anyway, so this costs
+// nothing normally, but PIT (mvn ... pitest-maven:mutationCoverage) runs many code changes in one JVM and
+// would otherwise reuse a context built before the change, never seeing changes to bean methods.
+@DirtiesContext
 @WebMvcTest(controllers = ComboRestController.class, properties = "combo.dictionary=words")
 class ComboRestControllerTest
 {
@@ -29,7 +34,8 @@ class ComboRestControllerTest
     void healthCheckIsOkWhenDictionaryLoaded() throws Exception
     {
         mvc.perform(get("/combo"))
-           .andExpect(status().isOk());
+           .andExpect(status().isOk())
+           .andExpect(content().string(containsString("ready")));
     }
 
     @Test

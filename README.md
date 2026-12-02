@@ -20,6 +20,12 @@ Invalid input returns 400 with `{"error": "..."}`.
 Configuration:
 - `combo.dictionary`: word list to load (default `/usr/share/dict/words`), e.g. `--combo.dictionary=words`
 
+# Tests
+- `mvn verify`: unit and API tests, plus JaCoCo coverage in `target/site/jacoco/`.
+- `mvn test-compile org.pitest:pitest-maven:mutationCoverage`: mutation testing with PIT, about a minute.
+  It makes small changes to the code and checks some test fails for each. Report: `target/pit-reports/index.html`.
+  CI runs it too: the score is in the job summary and the report is attached to the run as `pit-report`.
+
 # Docker
 The image builds the jar itself, so no `mvn package` is needed first.
 

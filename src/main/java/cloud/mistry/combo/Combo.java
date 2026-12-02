@@ -5,6 +5,7 @@ import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -25,7 +26,6 @@ public class Combo
     private static final Logger logger = LogManager.getLogger(Combo.class.getName());
     private static final Pattern SIX_LETTERS = Pattern.compile("[A-Za-z]{6}");
     private static final Pattern SIX_DIGITS = Pattern.compile("[0-9]{6}");
-    private static final Path DEFAULT_DICTIONARY = Path.of("/usr/share/dict/words");
 
     /**
      * Every dictionary word, grouped by its number: "813358" -> [HAMMER, HUMMER, RAMMER, RUMMER].
@@ -33,14 +33,6 @@ public class Combo
      * single map read and the two directions can't disagree.
      */
     private final Map<String, List<String>> wordsByNumber;
-
-    /**
-     * Creates a Combo that loads its words from {@code /usr/share/dict/words}.
-     */
-    public Combo()
-    {
-        this(DEFAULT_DICTIONARY);
-    }
 
     /**
      * Creates a Combo that loads its words from the given dictionary file (one word per line).
@@ -133,8 +125,10 @@ public class Combo
     {
         // Only exact 6-letter words. Cutting longer words down to 6 letters fills the index with
         // fragments such as ARCOGR (from ARCOGRAPH), which then come back as "words".
+        // ISO-8859-1 decodes any byte, so one line in another encoding can't fail the whole file; only
+        // plain A-Z lines are kept, and those read the same in ISO-8859-1, UTF-8 or ASCII.
         Map<String, TreeSet<String>> sorted = new HashMap<>();
-        try( Stream<String> lines = Files.lines(dictionary) )
+        try( Stream<String> lines = Files.lines(dictionary, StandardCharsets.ISO_8859_1) )
         {
             lines.filter(line -> SIX_LETTERS.matcher(line).matches())
                  .map(line -> line.toUpperCase(Locale.ROOT))
@@ -146,7 +140,7 @@ public class Combo
             return Map.of();
         }
 
-        Map<String, List<String>> index = new HashMap<>(sorted.size() * 2);
+        Map<String, List<String>> index = new HashMap<>();
         sorted.forEach((number, words) -> index.put(number, List.copyOf(words)));
         logger.debug("Loaded {} numbers from [{}]", index.size(), dictionary);
         return Map.copyOf(index);
