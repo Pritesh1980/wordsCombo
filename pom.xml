@@ -25,6 +25,16 @@
         <!-- One version for every Log4j artifact, including the ones Spring Boot manages.
              log4j-api and log4j-core must match, or the API can't find the implementation. -->
         <log4j2.version>2.17.1</log4j2.version>
+
+        <!-- SonarQube Cloud (https://sonarcloud.io), run from .github/workflows/maven.yml
+             once the SONAR_TOKEN secret exists. Org and key are the defaults SonarQube
+             Cloud assigns when a GitHub repo is imported; change them here if yours differ. -->
+        <sonar.host.url>https://sonarcloud.io</sonar.host.url>
+        <sonar.organization>pritesh1980</sonar.organization>
+        <sonar.projectKey>Pritesh1980_wordsCombo</sonar.projectKey>
+        <sonar.projectName>WordsCombo</sonar.projectName>
+        <!-- Written by the jacoco-maven-plugin report goal during `mvn verify`. -->
+        <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
     </properties>
 
     <repositories>
@@ -133,7 +143,42 @@
 
 
     <build>
+        <pluginManagement>
+            <plugins>
+                <!-- Pinned here so CI's `mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar`
+                     uses a fixed version. Needs Java 17+ to run; the app itself still builds on Java 8. -->
+                <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>5.9.0.7382</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+
         <plugins>
+            <!-- Test coverage for SonarQube Cloud: instruments the Surefire run, then writes
+                 target/site/jacoco/jacoco.xml in the verify phase. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.16</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
             <plugin>
                 <!-- Build an executable JAR -->
                 <groupId>org.apache.maven.plugins</groupId>

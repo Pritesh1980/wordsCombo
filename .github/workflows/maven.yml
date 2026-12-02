@@ -1,4 +1,4 @@
-# This workflow will build a Java project with Maven
+# Builds and tests on Java 8, then runs SonarQube Cloud analysis.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/building-and-testing-java-with-maven
 
 name: Java CI with Maven
@@ -13,12 +13,38 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Empty on forks, Dependabot PRs and until the secret is added, which
+      # skips the SonarQube Cloud steps below rather than failing them.
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
     steps:
-    - uses: actions/checkout@v2
-    - name: Set up JDK 1.8
-      uses: actions/setup-java@v1
+    - name: Check out repository
+      uses: actions/checkout@v7
       with:
-        java-version: 1.8
-    - name: Build with Maven
-      run: mvn -B package --file pom.xml
+        # SonarQube Cloud's new-code detection and blame need full history.
+        fetch-depth: 0
+    - name: Set up JDK 8
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 8
+        cache: maven
+    # Tests, the jar, and target/site/jacoco/jacoco.xml (coverage for SonarQube Cloud).
+    - name: Build and test
+      run: mvn -B verify --file pom.xml
+    # The scanner needs Java 17+. It reads the classes and coverage built on Java 8 above;
+    # nothing is recompiled.
+    - name: Set up JDK 17 for SonarQube Cloud
+      if: env.SONAR_TOKEN != ''
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 17
+    # Code quality, duplication and coverage (sonar.* properties in pom.xml).
+    # CI-based analysis: turn OFF Automatic Analysis in SonarQube Cloud
+    # (Administration → Analysis Method) or this step errors out.
+    - name: SonarQube Cloud scan
+      if: env.SONAR_TOKEN != ''
+      run: mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar --file pom.xml
