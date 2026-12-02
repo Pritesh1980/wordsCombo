@@ -7,22 +7,32 @@ Additionally, it takes a 6 digit number and works out the possible words that th
 
 It is a simple app, mostly used so I can test unit testing frameworks, code coverage and profiling tools as well as various CI/CD pipelines - local and on Cloud platforms.
 
-# SpringBoot
-Updated to run as a SpringBoot application, with endpoints available via :8080/words and :8080/numbers
+# Spring Boot
+A Spring Boot 4 application on Java 21. Build and test with `mvn verify`, run with `mvn spring-boot:run`.
 
-e.g. localhost:8080/words/random
+Endpoints (JSON):
+- `GET /combo`: health check. 503 if the dictionary didn't load.
+- `GET /combo/words/{word}`: e.g. `localhost:8080/combo/words/random` returns `[8,1,4,4,5,3]`
+- `GET /combo/numbers/{number}`: e.g. `localhost:8080/combo/numbers/814453` returns `["RANDEM","RANDOM"]`
+
+Invalid input returns 400 with `{"error": "..."}`.
+
+Configuration:
+- `combo.dictionary`: word list to load (default `/usr/share/dict/words`), e.g. `--combo.dictionary=words`
+- `AWS_CODEGURU_PROFILER_ENABLED=false`: don't start AWS CodeGuru Profiler (it's on by default)
+- `AWS_CODEGURU_PROFILER_GROUP_NAME`, `AWS_CODEGURU_PROFILER_TARGET_REGION` (falls back to `AWS_REGION`, then `eu-west-1`)
 
 # Docker
-This app can now run in a Docker container.
+The image builds the jar itself, so no `mvn package` is needed first.
 
 Usage:
-- Build: `docker build -t combo:0.0.1 .`
-- Run: `docker run -p 8080:8080 combo:0.0.1`
+- Build: `docker build -t combo:0.0.2 .`
+- Run: `docker run -p 8080:8080 -e AWS_CODEGURU_PROFILER_ENABLED=false combo:0.0.2`
 
 # Swagger
-Swagger now added.
+OpenAPI docs via springdoc.
 - http://localhost:8080/swagger-ui.html
-- http://localhost:8080/v2/api-docs
+- http://localhost:8080/v3/api-docs
 
 # Kubernetes
 Kubernetes deployment and service configurations are in the k8s folder

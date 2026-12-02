@@ -2,12 +2,13 @@ version: 0.2
 
 phases:
   install:
+    # Docker comes with current CodeBuild images (privileged mode on); only Java needs choosing.
     runtime-versions:
-      docker: 19
+      java: corretto21
   pre_build:
     commands:
       - echo Logging in to Amazon ECR...
-      - $(aws ecr get-login --no-include-email --region $AWS_DEFAULT_REGION)
+      - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin 615667466743.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
   build:
     commands:
       - echo Build started on `date`

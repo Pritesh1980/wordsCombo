@@ -14,9 +14,9 @@ steps:
   inputs:
     mavenPomFile: 'pom.xml'
     mavenOptions: '-Xmx3072m'
-    javaHomeOption: 'JDKVersion'
-    jdkVersionOption: '1.8'
-    jdkArchitectureOption: 'x64'
+    # JDK 21 is preinstalled on Microsoft-hosted Ubuntu agents.
+    javaHomeOption: 'Path'
+    jdkDirectory: '$(JAVA_HOME_21_X64)'
     publishJUnitResults: true
     testResultsFiles: '**/surefire-reports/TEST-*.xml'
     goals: 'package'

@@ -1,4 +1,4 @@
-# Builds and tests on Java 8, then runs SonarQube Cloud analysis.
+# Builds and tests on Java 21, runs SonarQube Cloud analysis, and builds and smoke-tests the Docker image.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/building-and-testing-java-with-maven
 
 name: Java CI with Maven
@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 20
     env:
       # Empty on forks, Dependabot PRs and until the secret is added, which
-      # skips the SonarQube Cloud steps below rather than failing them.
+      # skips the SonarQube Cloud step below rather than failing it.
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
     steps:
@@ -25,26 +25,41 @@ jobs:
       with:
         # SonarQube Cloud's new-code detection and blame need full history.
         fetch-depth: 0
-    - name: Set up JDK 8
+    - name: Set up JDK 21
       uses: actions/setup-java@v6
       with:
         distribution: temurin
-        java-version: 8
+        java-version: 21
         cache: maven
     # Tests, the jar, and target/site/jacoco/jacoco.xml (coverage for SonarQube Cloud).
     - name: Build and test
       run: mvn -B verify --file pom.xml
-    # The scanner needs Java 17+. It reads the classes and coverage built on Java 8 above;
-    # nothing is recompiled.
-    - name: Set up JDK 17 for SonarQube Cloud
-      if: env.SONAR_TOKEN != ''
-      uses: actions/setup-java@v6
-      with:
-        distribution: temurin
-        java-version: 17
     # Code quality, duplication and coverage (sonar.* properties in pom.xml).
-    # CI-based analysis: turn OFF Automatic Analysis in SonarQube Cloud
+    # CI-based analysis: Automatic Analysis must stay OFF in SonarQube Cloud
     # (Administration → Analysis Method) or this step errors out.
     - name: SonarQube Cloud scan
       if: env.SONAR_TOKEN != ''
       run: mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar --file pom.xml
+
+  # Builds the image the way the deploy pipelines do, then checks the container really serves
+  # requests: dictionary present, profiler agent doesn't stop startup, not running as root.
+  docker:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@v7
+    - name: Build image
+      run: docker build -t wordscombo:ci .
+    - name: Smoke test the container
+      run: |
+        docker run -d --name combo -p 8080:8080 wordscombo:ci
+        for i in $(seq 1 30); do curl -sf localhost:8080/combo && break; sleep 2; done
+        curl -sf localhost:8080/combo
+        test "$(curl -sf localhost:8080/combo/numbers/813358)" = '["HAMMER","HUMMER","RAMMER","RUMMER"]'
+        test "$(docker exec combo id -u)" = 10001
+    - name: Container logs
+      if: always()
+      run: docker logs combo || true

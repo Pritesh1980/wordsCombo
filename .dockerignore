@@ -1,0 +1,6 @@
+# Send only what the Dockerfile copies. Keeps target/, .git, IDE files and local
+# symlinks (e.g. jenkins) out of the build context.
+*
+!pom.xml
+!src
+!words

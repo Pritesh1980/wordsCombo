@@ -10,21 +10,10 @@ import java.util.Map;
  *     <li>{@code AWS_CODEGURU_PROFILER_TARGET_REGION}, then {@code AWS_REGION}: defaults to {@code eu-west-1}.</li>
  * </ul>
  */
-final class ProfilerSettings
+record ProfilerSettings(boolean enabled, String profilingGroup, String region)
 {
     static final String DEFAULT_PROFILING_GROUP = "WordsCombo-ProfilingGroup";
     static final String DEFAULT_REGION = "eu-west-1";
-
-    private final boolean enabled;
-    private final String profilingGroup;
-    private final String region;
-
-    private ProfilerSettings(boolean enabled, String profilingGroup, String region)
-    {
-        this.enabled = enabled;
-        this.profilingGroup = profilingGroup;
-        this.region = region;
-    }
 
     static ProfilerSettings from(Map<String, String> environment)
     {
@@ -33,21 +22,6 @@ final class ProfilerSettings
         String region = firstNonBlank(environment.get("AWS_CODEGURU_PROFILER_TARGET_REGION"),
                                       firstNonBlank(environment.get("AWS_REGION"), DEFAULT_REGION));
         return new ProfilerSettings(enabled, group, region);
-    }
-
-    boolean enabled()
-    {
-        return enabled;
-    }
-
-    String profilingGroup()
-    {
-        return profilingGroup;
-    }
-
-    String region()
-    {
-        return region;
     }
 
     private static String trimmed(String value)

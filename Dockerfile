@@ -1,13 +1,25 @@
-FROM openjdk:8-jre-alpine
+# Build stage: compiles and tests the jar inside Docker, so the image can never pick up a stale
+# jar left in target/ from an older build.
+FROM maven:3-eclipse-temurin-21 AS build
+WORKDIR /build
+COPY pom.xml .
+COPY src src
+# The unit tests read the repo's dictionary.
+COPY words words
+RUN mvn -B package
 
-RUN apk update \
-    && apk upgrade
+# Runtime stage: JRE only.
+FROM eclipse-temurin:21-jre-alpine
 
-RUN mkdir /usr/share/dict
-
+# Number lookups read this file (the combo.dictionary property defaults to it).
 COPY words /usr/share/dict/words
-COPY target/wordsCombo-1.0-SNAPSHOT.jar /combo.jar
+COPY --from=build /build/target/wordsCombo-1.0-SNAPSHOT.jar /app/combo.jar
+
+# Run as an unprivileged user. The numeric ID lets Kubernetes enforce runAsNonRoot.
+RUN adduser -D -H -u 10001 combo
+USER 10001
 
 EXPOSE 8080
 
-CMD java -jar /combo.jar
+# Exec form, so java is PID 1 and gets SIGTERM directly when the container stops.
+ENTRYPOINT ["java", "-jar", "/app/combo.jar"]

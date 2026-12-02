@@ -7,7 +7,7 @@ import org.springframework.context.annotation.Bean;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.codeguruprofilerjavaagent.Profiler;
 
-import java.nio.file.Paths;
+import java.nio.file.Path;
 
 @SpringBootApplication
 public class ComboRunner
@@ -42,6 +42,6 @@ public class ComboRunner
     @Bean
     Combo combo(@Value("${combo.dictionary:/usr/share/dict/words}") String dictionary)
     {
-        return new Combo(Paths.get(dictionary));
+        return new Combo(Path.of(dictionary));
     }
 }

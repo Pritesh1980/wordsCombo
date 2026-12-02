@@ -2,9 +2,10 @@ package cloud.mistry.combo;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.containsString;
@@ -37,7 +38,7 @@ class ComboRestControllerTest
         mvc.perform(get("/combo/words/HAMMER"))
            .andExpect(status().isOk())
            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-           .andExpect(content().json("[8,1,3,3,5,8]", true));
+           .andExpect(content().json("[8,1,3,3,5,8]", JsonCompareMode.STRICT));
     }
 
     @Test
@@ -46,7 +47,7 @@ class ComboRestControllerTest
         mvc.perform(get("/combo/numbers/813358"))
            .andExpect(status().isOk())
            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-           .andExpect(content().json("[\"HAMMER\",\"HUMMER\",\"RAMMER\",\"RUMMER\"]", true));
+           .andExpect(content().json("[\"HAMMER\",\"HUMMER\",\"RAMMER\",\"RUMMER\"]", JsonCompareMode.STRICT));
     }
 
     @Test

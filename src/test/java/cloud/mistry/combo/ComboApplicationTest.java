@@ -1,0 +1,40 @@
+package cloud.mistry.combo;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Starts the whole application, not just the controller, so configuration that only the full
+ * context loads (OpenAPI, logging, every auto-configuration) is checked too.
+ */
+@SpringBootTest(properties = "combo.dictionary=words")
+@AutoConfigureMockMvc
+class ComboApplicationTest
+{
+    @Autowired
+    private MockMvc mvc;
+
+    @Test
+    void apiDocsDescribeTheLookupEndpoints() throws Exception
+    {
+        mvc.perform(get("/v3/api-docs"))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$.info.title").value("Spring Boot REST API"))
+           .andExpect(jsonPath("$.paths['/combo/words/{word}'].get").exists())
+           .andExpect(jsonPath("$.paths['/combo/numbers/{number}'].get").exists());
+    }
+
+    @Test
+    void swaggerUiIsServed() throws Exception
+    {
+        mvc.perform(get("/swagger-ui.html"))
+           .andExpect(status().is3xxRedirection());
+    }
+}

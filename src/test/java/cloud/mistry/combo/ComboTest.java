@@ -2,7 +2,7 @@ package cloud.mistry.combo;
 
 import org.junit.jupiter.api.BeforeEach;
 
-import java.nio.file.Paths;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -21,7 +21,7 @@ public class ComboTest
     public void setup()
     {
         // Use the dictionary checked into the repo so results don't depend on the build machine.
-        combo = new Combo(Paths.get("words"));
+        combo = new Combo(Path.of("words"));
     }
 
     @org.junit.jupiter.api.Test

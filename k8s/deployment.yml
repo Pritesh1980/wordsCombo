@@ -17,3 +17,20 @@ spec:
           image: combo:0.0.2
           ports:
             - containerPort: 8080
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          # /combo returns 503 until the dictionary has loaded, so the pod only gets traffic once
+          # number lookups can work.
+          readinessProbe:
+            httpGet:
+              path: /combo
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /combo
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 20

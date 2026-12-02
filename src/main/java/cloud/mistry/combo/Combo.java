@@ -7,9 +7,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -27,7 +25,7 @@ public class Combo
     private static final Logger logger = LogManager.getLogger(Combo.class.getName());
     private static final Pattern SIX_LETTERS = Pattern.compile("[A-Za-z]{6}");
     private static final Pattern SIX_DIGITS = Pattern.compile("[0-9]{6}");
-    private static final Path DEFAULT_DICTIONARY = Paths.get("/usr/share/dict/words");
+    private static final Path DEFAULT_DICTIONARY = Path.of("/usr/share/dict/words");
 
     /**
      * Every dictionary word, grouped by its number: "813358" -> [HAMMER, HUMMER, RAMMER, RUMMER].
@@ -106,7 +104,7 @@ public class Combo
             throw new IllegalArgumentException("Number must be exactly 6 digits");
         }
 
-        List<String> words = wordsByNumber.getOrDefault(nums, Collections.emptyList());
+        List<String> words = wordsByNumber.getOrDefault(nums, List.of());
         logger.info("{} returned {} results: {}", nums, words.size(), words);
         return words;
     }
@@ -145,12 +143,12 @@ public class Combo
         catch( IOException | UncheckedIOException e )
         {
             logger.error("Unable to read words file [{}]: {}", dictionary, e.getMessage());
-            return Collections.emptyMap();
+            return Map.of();
         }
 
         Map<String, List<String>> index = new HashMap<>(sorted.size() * 2);
-        sorted.forEach((number, words) -> index.put(number, Collections.unmodifiableList(new ArrayList<>(words))));
+        sorted.forEach((number, words) -> index.put(number, List.copyOf(words)));
         logger.debug("Loaded {} numbers from [{}]", index.size(), dictionary);
-        return Collections.unmodifiableMap(index);
+        return Map.copyOf(index);
     }
 }
