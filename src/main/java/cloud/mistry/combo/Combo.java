@@ -8,23 +8,38 @@ import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 public class Combo
 {
     private static final Logger logger = LogManager.getLogger(Combo.class.getName());
+    private static final Pattern SIX_LETTERS = Pattern.compile("[A-Za-z]{6}");
     private final int CHARS_IN_ALPHABET = 26;
+    private static final Path DEFAULT_DICTIONARY = Paths.get("/usr/share/dict/words");
     private static Multimap<Integer,Character> ALPHABET = HashMultimap.create(26,3);
-    private static Set<String> sixLetterWords = new HashSet<>(85000);
+    private final Set<String> sixLetterWords = new HashSet<>(20000);
 
     /**
-     * Public constructor. Simply initialises an Alphabet to perform lookups against.
+     * Creates a Combo that loads its words from {@code /usr/share/dict/words}.
      */
     public Combo()
     {
+        this(DEFAULT_DICTIONARY);
+    }
+
+    /**
+     * Creates a Combo that loads its words from the given dictionary file (one word per line).
+     *
+     * @param dictionary The dictionary file to load.
+     */
+    public Combo(Path dictionary)
+    {
         initialiseAlphabet();
-        initialiseSixLetterWords();
+        initialiseSixLetterWords(dictionary);
         logger.debug("Alphabet: " +ALPHABET);
     }
 
@@ -37,12 +52,14 @@ public class Combo
      */
     public ArrayList<Integer> lookupWord(String word)
     {
-        if( word==null || word.length()!=6 )
+        // The error message deliberately leaves out the input: callers may send it back to a browser.
+        if( word==null || !SIX_LETTERS.matcher(word).matches() )
         {
-            throw new IllegalArgumentException(String.format("Error. %s needs to be a 6 character string", word));
+            throw new IllegalArgumentException("Word must be exactly 6 letters (A-Z)");
         }
 
-        word = word.toUpperCase();
+        // Locale.ROOT: in a Turkish locale "i" would become the dotted capital "İ", which maps to the wrong digit.
+        word = word.toUpperCase(Locale.ROOT);
         logger.info("Analysing: " + word);
 
         final ArrayList<Integer> numList = new ArrayList<>(6);
@@ -80,14 +97,14 @@ public class Combo
 
         if( nums==null || nums.length()!=6 )
         {
-            throw new IllegalArgumentException(String.format("Error. %s needs to be a 6 character string", nums));
+            throw new IllegalArgumentException("Number must be exactly 6 digits");
         }
 
         for( int i=0; i<6; i++ )
         {
             if( !Character.isDigit(nums.charAt(i)) )
             {
-                throw new IllegalArgumentException(String.format("Error. All elements of passed in nums %s must be numbers", nums));
+                throw new IllegalArgumentException("Number must be exactly 6 digits");
             }
         }
 
@@ -180,27 +197,21 @@ public class Combo
         }
     }
 
-    private void initialiseSixLetterWords()
+    private void initialiseSixLetterWords(Path dictionary)
     {
-        // Put dictionary into set
-        try
+        // Only exact 6-letter words. Cutting longer words down to 6 letters fills the set with
+        // fragments such as ARCOGR (from ARCOGRAPH), which then come back as "words".
+        try( Stream<String> lines = Files.lines(dictionary) )
         {
-            // Gets all 6 letter words from dictionary
-//            Files.lines(Paths.get("/usr/share/dict/words")).
-//                    filter(line -> line.length()==6).
-//                    forEach(word -> sixLetterWords.add(word.toUpperCase()));
-
-            // Gets all 6+ letter words
-            Files.lines(Paths.get("/usr/share/dict/words")).
-                    filter(line -> line.length()>=6).
-                    forEach(word -> sixLetterWords.add(word.substring(0,6).toUpperCase()));
+            lines.filter(line -> line.length()==6)
+                 .forEach(word -> sixLetterWords.add(word.toUpperCase(Locale.ROOT)));
 
             logger.debug("Number of 6 letter words = " + sixLetterWords.size());
             logger.trace(sixLetterWords);
         }
         catch (IOException e)
         {
-            logger.error("Unable to find words file in [/usr/share/dict/words]. Exception: " + e.getMessage());
+            logger.error("Unable to find words file in [" + dictionary + "]. Exception: " + e.getMessage());
         }
     }
 }

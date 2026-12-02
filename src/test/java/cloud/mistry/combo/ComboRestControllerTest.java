@@ -1,0 +1,72 @@
+package cloud.mistry.combo;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(ComboRestController.class)
+class ComboRestControllerTest
+{
+    /** What a browser sends: HTML first, anything else as a fallback. */
+    private static final String BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Test
+    void wordLookupReturnsJsonArrayOfDigits() throws Exception
+    {
+        mvc.perform(get("/combo/words/HAMMER"))
+           .andExpect(status().isOk())
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+           .andExpect(content().json("[8,1,3,3,5,8]", true));
+    }
+
+    @Test
+    void numberLookupReturnsJsonArray() throws Exception
+    {
+        // Contents depend on the machine's /usr/share/dict/words, so only the shape is checked here.
+        mvc.perform(get("/combo/numbers/813358"))
+           .andExpect(status().isOk())
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+           .andExpect(jsonPath("$").isArray());
+    }
+
+    @Test
+    void invalidWordIsRejectedWith400() throws Exception
+    {
+        mvc.perform(get("/combo/words/BOO"))
+           .andExpect(status().isBadRequest())
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+           .andExpect(jsonPath("$.error").isString());
+    }
+
+    @Test
+    void invalidNumberIsRejectedWith400() throws Exception
+    {
+        mvc.perform(get("/combo/numbers/12345X"))
+           .andExpect(status().isBadRequest())
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+           .andExpect(jsonPath("$.error").isString());
+    }
+
+    @Test
+    void rejectedInputIsNotEchoedBackToBrowser() throws Exception
+    {
+        mvc.perform(get("/combo/words/{word}", "<img src=x onerror=alert(1)>")
+                .header(HttpHeaders.ACCEPT, BROWSER_ACCEPT))
+           .andExpect(status().isBadRequest())
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+           .andExpect(content().string(not(containsString("<img"))));
+    }
+}

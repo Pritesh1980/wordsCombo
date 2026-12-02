@@ -2,8 +2,12 @@ package cloud.mistry.combo;
 
 import org.junit.jupiter.api.BeforeEach;
 
+import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import static com.google.common.primitives.Ints.asList;
 import static org.junit.jupiter.api.Assertions.*;
@@ -16,7 +20,8 @@ public class ComboTest
     @BeforeEach
     public void setup()
     {
-        combo = new Combo();
+        // Use the dictionary checked into the repo so results don't depend on the build machine.
+        combo = new Combo(Paths.get("words"));
     }
 
     @org.junit.jupiter.api.Test
@@ -96,6 +101,40 @@ public class ComboTest
     }
 
     @org.junit.jupiter.api.Test
+    public void testLookupWordRejectsDigits()
+    {
+        assertThrows(IllegalArgumentException.class, () -> combo.lookupWord("123456"));
+    }
+
+    @org.junit.jupiter.api.Test
+    public void testLookupWordRejectsMixedLettersAndDigits()
+    {
+        assertThrows(IllegalArgumentException.class, () -> combo.lookupWord("HAMM3R"));
+    }
+
+    @org.junit.jupiter.api.Test
+    public void testLookupWordRejectsNonAsciiLetters()
+    {
+        assertThrows(IllegalArgumentException.class, () -> combo.lookupWord("hammér"));
+    }
+
+    @org.junit.jupiter.api.Test
+    public void testLookupWordIgnoresDefaultLocale()
+    {
+        // In a Turkish locale "i".toUpperCase() is the dotted capital İ, not I.
+        Locale original = Locale.getDefault();
+        try
+        {
+            Locale.setDefault(new Locale("tr", "TR"));
+            assertEquals(asList(3, 9, 4, 9, 4, 7), combo.lookupWord("mining"));
+        }
+        finally
+        {
+            Locale.setDefault(original);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
     public void testLookupNullNumber()
     {
         Throwable exception = assertThrows(IllegalArgumentException.class,
@@ -128,23 +167,28 @@ public class ComboTest
     }
 
     @org.junit.jupiter.api.Test
-    public void testLookupNumberNoError()
+    public void testLookupNumberWithNoMatches()
     {
-        List<String> retVals = combo.lookupNumber("123456");
-        assertNotEquals(null, retVals);
+        assertEquals(Collections.emptyList(), combo.lookupNumber("123456"));
     }
 
     @org.junit.jupiter.api.Test
-    public void testLookupNumber01()
+    public void testLookupNumberReturnsOnlyWholeWords()
     {
-        List<String> retVals = combo.lookupNumber("814453");
-        assertNotEquals(null, retVals);
+        // HADDOC, HUDDOC and RUDDOC also fit 814453, but only as the first 6 letters of longer words.
+        assertEquals(Arrays.asList("RANDEM", "RANDOM"), combo.lookupNumber("814453"));
     }
 
     @org.junit.jupiter.api.Test
-    public void testLookupNumber02()
+    public void testLookupNumberIgnoresPrefixesOfLongerWords()
     {
-        List<String> retVals = combo.lookupNumber("813358");
-        assertNotEquals(null, retVals);
+        // ARCOGR (from ARCOGRAPH) is the only 6-letter prefix that fits 183578.
+        assertEquals(Collections.emptyList(), combo.lookupNumber("183578"));
+    }
+
+    @org.junit.jupiter.api.Test
+    public void testLookupNumberFindsAllMatchingWords()
+    {
+        assertEquals(Arrays.asList("HAMMER", "HUMMER", "RAMMER", "RUMMER"), combo.lookupNumber("813358"));
     }
 }
