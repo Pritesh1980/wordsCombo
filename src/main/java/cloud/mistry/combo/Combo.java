@@ -18,6 +18,7 @@ public class Combo
 {
     private static final Logger logger = LogManager.getLogger(Combo.class.getName());
     private static final Pattern SIX_LETTERS = Pattern.compile("[A-Za-z]{6}");
+    private static final Pattern SIX_DIGITS = Pattern.compile("[0-9]{6}");
     private final int CHARS_IN_ALPHABET = 26;
     private static final Path DEFAULT_DICTIONARY = Paths.get("/usr/share/dict/words");
     private static Multimap<Integer,Character> ALPHABET = HashMultimap.create(26,3);
@@ -41,6 +42,16 @@ public class Combo
         initialiseAlphabet();
         initialiseSixLetterWords(dictionary);
         logger.debug("Alphabet: " +ALPHABET);
+    }
+
+
+    /**
+     * @return Whether any words were loaded. False when the dictionary file was missing or unreadable,
+     *         in which case every number lookup returns no words.
+     */
+    public boolean hasDictionary()
+    {
+        return !sixLetterWords.isEmpty();
     }
 
 
@@ -95,17 +106,10 @@ public class Combo
     {
         long startTime = System.nanoTime();
 
-        if( nums==null || nums.length()!=6 )
+        // ASCII digits only. This check runs before anything is logged, so nothing else can reach the log.
+        if( nums==null || !SIX_DIGITS.matcher(nums).matches() )
         {
             throw new IllegalArgumentException("Number must be exactly 6 digits");
-        }
-
-        for( int i=0; i<6; i++ )
-        {
-            if( !Character.isDigit(nums.charAt(i)) )
-            {
-                throw new IllegalArgumentException("Number must be exactly 6 digits");
-            }
         }
 
         logger.info("Analysing: " + nums);

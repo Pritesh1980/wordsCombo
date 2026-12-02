@@ -3,7 +3,10 @@ package cloud.mistry.combo;
 import java.util.stream.IntStream;
 
 
-public class StressTest
+/**
+ * Not a unit test: run main() by hand to time all 1,000,000 number lookups.
+ */
+public class StressRunner
 {
     public static void main(String[] args)
     {

@@ -2,6 +2,7 @@ package cloud.mistry.combo;
 
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -18,19 +19,24 @@ import java.util.Map;
 @RestController
 class ComboRestController
 {
-    private static final Combo myCombo = new Combo();
+    private final Combo myCombo;
 
-    @GetMapping("/combo")
-    public String check()
+    ComboRestController(Combo combo)
     {
-        if( myCombo==null )
+        this.myCombo = combo;
+    }
+
+    /**
+     * Health check: 503 when the dictionary didn't load, because number lookups can't find any words then.
+     */
+    @GetMapping("/combo")
+    public ResponseEntity<String> check()
+    {
+        if( !myCombo.hasDictionary() )
         {
-            return "Combo Analysis not initialised. Sorry.";
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body("Combo Analysis not initialised. Sorry.");
         }
-        else
-        {
-            return "Combo Analysis ready to rock and roll - 2020!";
-        }
+        return ResponseEntity.ok("Combo Analysis ready to rock and roll - 2020!");
     }
 
     @GetMapping("/combo/words")

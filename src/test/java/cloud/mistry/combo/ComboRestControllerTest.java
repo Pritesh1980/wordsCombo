@@ -14,7 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(ComboRestController.class)
+// Uses the dictionary checked into the repo, so results are the same on every machine (CI has no /usr/share/dict/words).
+@WebMvcTest(controllers = ComboRestController.class, properties = "combo.dictionary=words")
 class ComboRestControllerTest
 {
     /** What a browser sends: HTML first, anything else as a fallback. */
@@ -22,6 +23,13 @@ class ComboRestControllerTest
 
     @Autowired
     private MockMvc mvc;
+
+    @Test
+    void healthCheckIsOkWhenDictionaryLoaded() throws Exception
+    {
+        mvc.perform(get("/combo"))
+           .andExpect(status().isOk());
+    }
 
     @Test
     void wordLookupReturnsJsonArrayOfDigits() throws Exception
@@ -33,13 +41,12 @@ class ComboRestControllerTest
     }
 
     @Test
-    void numberLookupReturnsJsonArray() throws Exception
+    void numberLookupReturnsMatchingWordsAsJson() throws Exception
     {
-        // Contents depend on the machine's /usr/share/dict/words, so only the shape is checked here.
         mvc.perform(get("/combo/numbers/813358"))
            .andExpect(status().isOk())
            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-           .andExpect(jsonPath("$").isArray());
+           .andExpect(content().json("[\"HAMMER\",\"HUMMER\",\"RAMMER\",\"RUMMER\"]", true));
     }
 
     @Test

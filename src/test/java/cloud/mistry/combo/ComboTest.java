@@ -167,6 +167,13 @@ public class ComboTest
     }
 
     @org.junit.jupiter.api.Test
+    public void testLookupNumberRejectsNonAsciiDigits()
+    {
+        // Arabic-Indic digits 1-6: Character.isDigit() accepts them, but they aren't what the API means by a number.
+        assertThrows(IllegalArgumentException.class, () -> combo.lookupNumber("١٢٣٤٥٦"));
+    }
+
+    @org.junit.jupiter.api.Test
     public void testLookupNumberWithNoMatches()
     {
         assertEquals(Collections.emptyList(), combo.lookupNumber("123456"));
