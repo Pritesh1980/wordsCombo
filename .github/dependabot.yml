@@ -1,0 +1,24 @@
+# Weekly pull requests for outdated dependencies. CI runs on each one; the SonarQube Cloud step is
+# skipped because Dependabot PRs don't get repo secrets.
+#
+# No docker entry: the Dockerfile uses floating tags (maven:3-eclipse-temurin-21,
+# eclipse-temurin:21-jre-alpine), so every image build already pulls the latest Java 21 patch.
+# Dependabot would only ever offer a jump to a newer Java major, which belongs with java.version in pom.xml.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # Minor and patch bumps arrive as one PR; each major version (e.g. Spring Boot 5) gets its own.
+      maven-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]

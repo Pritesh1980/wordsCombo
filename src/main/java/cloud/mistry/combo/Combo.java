@@ -71,7 +71,7 @@ public class Combo
 
         // Locale.ROOT: in a Turkish locale "i" would become the dotted capital "İ", which maps to the wrong digit.
         String upperCaseWord = word.toUpperCase(Locale.ROOT);
-        logger.info("Analysing: {}", upperCaseWord);
+        logger.debug("Analysing: {}", upperCaseWord);
 
         List<Integer> digits = new ArrayList<>(6);
         for( char letter : upperCaseWord.toCharArray() )
@@ -97,7 +97,7 @@ public class Combo
         }
 
         List<String> words = wordsByNumber.getOrDefault(nums, List.of());
-        logger.info("{} returned {} results: {}", nums, words.size(), words);
+        logger.debug("{} returned {} results: {}", nums, words.size(), words);
         return words;
     }
 
@@ -142,7 +142,9 @@ public class Combo
 
         Map<String, List<String>> index = new HashMap<>();
         sorted.forEach((number, words) -> index.put(number, List.copyOf(words)));
-        logger.debug("Loaded {} numbers from [{}]", index.size(), dictionary);
+        // Lookups log at DEBUG, so in production this line is the sign the dictionary loaded.
+        logger.info("Loaded {} words under {} numbers from [{}]",
+                    sorted.values().stream().mapToInt(TreeSet::size).sum(), index.size(), dictionary);
         return Map.copyOf(index);
     }
 }
