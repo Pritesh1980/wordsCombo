@@ -19,15 +19,13 @@ Invalid input returns 400 with `{"error": "..."}`.
 
 Configuration:
 - `combo.dictionary`: word list to load (default `/usr/share/dict/words`), e.g. `--combo.dictionary=words`
-- `AWS_CODEGURU_PROFILER_ENABLED=false`: don't start AWS CodeGuru Profiler (it's on by default)
-- `AWS_CODEGURU_PROFILER_GROUP_NAME`, `AWS_CODEGURU_PROFILER_TARGET_REGION` (falls back to `AWS_REGION`, then `eu-west-1`)
 
 # Docker
 The image builds the jar itself, so no `mvn package` is needed first.
 
 Usage:
 - Build: `docker build -t combo:0.0.2 .`
-- Run: `docker run -p 8080:8080 -e AWS_CODEGURU_PROFILER_ENABLED=false combo:0.0.2`
+- Run: `docker run -p 8080:8080 combo:0.0.2`
 
 # Swagger
 OpenAPI docs via springdoc.
