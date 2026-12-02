@@ -40,7 +40,7 @@ class ComboRestController
     }
 
     @GetMapping("/combo/words")
-    String GetWord()
+    String wordsIndex()
     {
         return "At /combo/words";
     }
@@ -48,20 +48,20 @@ class ComboRestController
 
     @ApiOperation(value = "Takes in a 6 letter word and returns the numerical pattern for it.", response = Integer.class, responseContainer = "List")
     @GetMapping("/combo/words/{word}")
-    List<Integer> GetWord(@PathVariable String word)
+    List<Integer> lookupWord(@PathVariable String word)
     {
         return myCombo.lookupWord(word);
     }
 
     @GetMapping("/combo/numbers")
-    String GetNumber()
+    String numbersIndex()
     {
         return "At /combo/numbers";
     }
 
     @ApiOperation(value = "Converts a 6 digit number into potential real words that could be generated from them.", response = String.class, responseContainer = "List")
     @GetMapping("/combo/numbers/{number}")
-    List<String> GetNumber(@PathVariable String number)
+    List<String> lookupNumber(@PathVariable String number)
     {
         return myCombo.lookupNumber(number);
     }

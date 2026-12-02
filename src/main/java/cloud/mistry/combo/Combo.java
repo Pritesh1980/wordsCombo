@@ -1,28 +1,40 @@
 package cloud.mistry.combo;
 
-import com.google.common.collect.HashMultimap;
-import com.google.common.collect.Multimap;
-import com.google.common.collect.Sets;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+/**
+ * Converts between 6-letter words and 6-digit numbers, where each letter is its position in the
+ * alphabet modulo 10: A=1, B=2 ... J=0, K=1 ... T=0, U=1 ... Z=6.
+ */
 public class Combo
 {
     private static final Logger logger = LogManager.getLogger(Combo.class.getName());
     private static final Pattern SIX_LETTERS = Pattern.compile("[A-Za-z]{6}");
     private static final Pattern SIX_DIGITS = Pattern.compile("[0-9]{6}");
-    private final int CHARS_IN_ALPHABET = 26;
     private static final Path DEFAULT_DICTIONARY = Paths.get("/usr/share/dict/words");
-    private static Multimap<Integer,Character> ALPHABET = HashMultimap.create(26,3);
-    private final Set<String> sixLetterWords = new HashSet<>(20000);
+
+    /**
+     * Every dictionary word, grouped by its number: "813358" -> [HAMMER, HUMMER, RAMMER, RUMMER].
+     * Built once from the same letter-to-digit rule as {@link #lookupWord}, so a number lookup is a
+     * single map read and the two directions can't disagree.
+     */
+    private final Map<String, List<String>> wordsByNumber;
 
     /**
      * Creates a Combo that loads its words from {@code /usr/share/dict/words}.
@@ -39,9 +51,7 @@ public class Combo
      */
     public Combo(Path dictionary)
     {
-        initialiseAlphabet();
-        initialiseSixLetterWords(dictionary);
-        logger.debug("Alphabet: " +ALPHABET);
+        wordsByNumber = loadWordsByNumber(dictionary);
     }
 
 
@@ -51,17 +61,17 @@ public class Combo
      */
     public boolean hasDictionary()
     {
-        return !sixLetterWords.isEmpty();
+        return !wordsByNumber.isEmpty();
     }
 
 
     /**
-     * Takes in a 6 character word and returns the numerical pattern for it.
+     * Takes in a 6 letter word and returns the numerical pattern for it.
      *
-     * @param word - The word to lookup.
-     * @return - The integers that represent the word.
+     * @param word The word to look up.
+     * @return The digit for each letter.
      */
-    public ArrayList<Integer> lookupWord(String word)
+    public List<Integer> lookupWord(String word)
     {
         // The error message deliberately leaves out the input: callers may send it back to a browser.
         if( word==null || !SIX_LETTERS.matcher(word).matches() )
@@ -70,152 +80,77 @@ public class Combo
         }
 
         // Locale.ROOT: in a Turkish locale "i" would become the dotted capital "İ", which maps to the wrong digit.
-        word = word.toUpperCase(Locale.ROOT);
-        logger.info("Analysing: " + word);
+        String upperCaseWord = word.toUpperCase(Locale.ROOT);
+        logger.info("Analysing: {}", upperCaseWord);
 
-        final ArrayList<Integer> numList = new ArrayList<>(6);
-
-        // Convert each char to correct number and add to array to return
-        for( int i=0; i<6; i++ )
+        List<Integer> digits = new ArrayList<>(6);
+        for( char letter : upperCaseWord.toCharArray() )
         {
-            numList.add(convertCharToNum(word.charAt(i)));
+            digits.add(digitFor(letter));
         }
-
-        return numList;
-    }
-
-    /**
-     * Converts the char to the ordinal I want.
-     *
-     * @param ch The character to convert.
-     * @return An Integer representation of the character.
-     */
-    private Integer convertCharToNum(char ch)
-    {
-        return (ch-64) % 10;
+        return digits;
     }
 
 
     /**
-     * Converts a 6 digit number into potential real words that could be generated from them.
+     * Converts a 6 digit number into the dictionary words that produce it.
      *
-     * @param nums 6 digit number, passed in as a String.
-     * @return The potential words that can be generated from the input numbers.
+     * @param nums 6 digit number, passed in as a String (it may start with 0).
+     * @return The matching words in alphabetical order; empty if there are none.
      */
     public List<String> lookupNumber(String nums)
     {
-        long startTime = System.nanoTime();
-
         // ASCII digits only. This check runs before anything is logged, so nothing else can reach the log.
         if( nums==null || !SIX_DIGITS.matcher(nums).matches() )
         {
             throw new IllegalArgumentException("Number must be exactly 6 digits");
         }
 
-        logger.info("Analysing: " + nums);
-
-        HashMap allCombos = new HashMap(6);
-        for( int pos=1; pos<7; pos++ )
-        {
-            int index = Character.digit(nums.charAt(pos-1), 10);
-            allCombos.put( pos, ALPHABET.get(index));
-        }
-        logger.debug( "All combinations of letters = \n" + allCombos );
-
-        Set<List<Character>> retSet = Sets.cartesianProduct(
-                (Set<Character>) allCombos.get(1),
-                (Set<Character>) allCombos.get(2),
-                (Set<Character>) allCombos.get(3),
-                (Set<Character>) allCombos.get(4),
-                (Set<Character>) allCombos.get(5),
-                (Set<Character>) allCombos.get(6)
-        );
-
-        //logger.trace(retSet);
-
-        ArrayList<String> retVals = convertCharsToStrings(retSet);
-        logger.debug(String.format("%d items in set", retVals.size()));
-
-        // Remove non-words from set
-        retVals.retainAll(sixLetterWords);
-
-        logger.debug(String.format("%d items in filtered set", retVals.size()));
-        logger.trace(retVals);
-
-        long endTime = System.nanoTime();
-
-        long duration = endTime - startTime;
-
-        logger.info(String.format("Time to lookup %s was %dms", nums, duration/1_000_000));
-        logger.info(String.format("%s returned %d results: %s%n", nums, retVals.size(), retVals ));
-
-
-        return retVals;
+        List<String> words = wordsByNumber.getOrDefault(nums, Collections.emptyList());
+        logger.info("{} returned {} results: {}", nums, words.size(), words);
+        return words;
     }
 
 
     /**
-     * Converts a Set of Lists of Characters into an Array of Strings.
-     *
-     * @param theSet The Set of List of Characters.
-     * @return Array of Strings.
+     * @param upperCaseLetter A letter from A to Z.
+     * @return Its position in the alphabet modulo 10.
      */
-    private ArrayList<String> convertCharsToStrings(Set<List<Character>> theSet)
+    private static int digitFor(char upperCaseLetter)
     {
-        ArrayList<String> retStrings = new ArrayList<>(theSet.size());
-
-        for( List<Character> charList : theSet )
-        {
-            StringBuilder sb = new StringBuilder(charList.size());
-
-            for( Character ch : charList )
-            {
-                sb.append(ch);
-            }
-
-            retStrings.add(sb.toString());
-        }
-
-        return retStrings;
+        return (upperCaseLetter - 'A' + 1) % 10;
     }
 
-
-    /**
-     * Initialised a Multivalue hashmap {@link Multimap}. The key is a number between 0-9 and the values are the letters that
-     * match such that 1=A, 2=B...10=J, 1=K etc.
-     */
-    private void initialiseAlphabet()
+    private static String numberFor(String upperCaseWord)
     {
-        Character aChar = 'A';
-        int currCount = 1;
-
-        for( int charPosition=1; charPosition!=CHARS_IN_ALPHABET+1; charPosition++, currCount++)
+        StringBuilder number = new StringBuilder(upperCaseWord.length());
+        for( char letter : upperCaseWord.toCharArray() )
         {
-            if( currCount%10 == 0 )
-            {
-                currCount = 0;
-            }
-
-            ALPHABET.put(currCount, aChar);
-            aChar++;
+            number.append(digitFor(letter));
         }
+        return number.toString();
     }
 
-    private void initialiseSixLetterWords(Path dictionary)
+    private static Map<String, List<String>> loadWordsByNumber(Path dictionary)
     {
-        // Only exact 6-letter words. Cutting longer words down to 6 letters fills the set with
+        // Only exact 6-letter words. Cutting longer words down to 6 letters fills the index with
         // fragments such as ARCOGR (from ARCOGRAPH), which then come back as "words".
+        Map<String, TreeSet<String>> sorted = new HashMap<>();
         try( Stream<String> lines = Files.lines(dictionary) )
         {
-            lines.filter(line -> line.length()==6)
-                 .forEach(word -> sixLetterWords.add(word.toUpperCase(Locale.ROOT)));
-
-            logger.debug("Number of 6 letter words = " + sixLetterWords.size());
-            logger.trace(sixLetterWords);
+            lines.filter(line -> SIX_LETTERS.matcher(line).matches())
+                 .map(line -> line.toUpperCase(Locale.ROOT))
+                 .forEach(word -> sorted.computeIfAbsent(numberFor(word), number -> new TreeSet<>()).add(word));
         }
-        catch (IOException e)
+        catch( IOException | UncheckedIOException e )
         {
-            logger.error("Unable to find words file in [" + dictionary + "]. Exception: " + e.getMessage());
+            logger.error("Unable to read words file [{}]: {}", dictionary, e.getMessage());
+            return Collections.emptyMap();
         }
+
+        Map<String, List<String>> index = new HashMap<>(sorted.size() * 2);
+        sorted.forEach((number, words) -> index.put(number, Collections.unmodifiableList(new ArrayList<>(words))));
+        logger.debug("Loaded {} numbers from [{}]", index.size(), dictionary);
+        return Collections.unmodifiableMap(index);
     }
 }

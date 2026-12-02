@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-import static com.google.common.primitives.Ints.asList;
+import static java.util.Arrays.asList;
 import static org.junit.jupiter.api.Assertions.*;
 
 
@@ -101,6 +101,15 @@ public class ComboTest
     }
 
     @org.junit.jupiter.api.Test
+    public void testLookupWordMapsEveryDigit()
+    {
+        // Between them these cover all ten digits, including 0 (J, T) and 7 (G, Q).
+        assertEquals(asList(0, 5, 2, 9, 1, 2), combo.lookupWord("JOVIAL"));
+        assertEquals(asList(6, 9, 7, 6, 1, 7), combo.lookupWord("ZIGZAG"));
+        assertEquals(asList(0, 3, 5, 2, 2, 5), combo.lookupWord("TWELVE"));
+    }
+
+    @org.junit.jupiter.api.Test
     public void testLookupWordRejectsDigits()
     {
         assertThrows(IllegalArgumentException.class, () -> combo.lookupWord("123456"));
@@ -125,7 +134,7 @@ public class ComboTest
         Locale original = Locale.getDefault();
         try
         {
-            Locale.setDefault(new Locale("tr", "TR"));
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
             assertEquals(asList(3, 9, 4, 9, 4, 7), combo.lookupWord("mining"));
         }
         finally
@@ -191,6 +200,20 @@ public class ComboTest
     {
         // ARCOGR (from ARCOGRAPH) is the only 6-letter prefix that fits 183578.
         assertEquals(Collections.emptyList(), combo.lookupNumber("183578"));
+    }
+
+    @org.junit.jupiter.api.Test
+    public void testLookupNumberWithLeadingZero()
+    {
+        assertEquals(Arrays.asList("JOVIAL", "TELIAL"), combo.lookupNumber("052912"));
+    }
+
+    @org.junit.jupiter.api.Test
+    public void testLookupNumberWithTwoLetterDigits()
+    {
+        // 7 and 9 each stand for only two letters (G/Q and I/S).
+        assertEquals(Arrays.asList("ZIGZAG"), combo.lookupNumber("697617"));
+        assertEquals(Arrays.asList("QUIVER"), combo.lookupNumber("719258"));
     }
 
     @org.junit.jupiter.api.Test

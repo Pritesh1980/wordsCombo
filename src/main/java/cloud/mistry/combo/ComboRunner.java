@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import software.amazon.awssdk.regions.Region;
 import software.amazon.codeguruprofilerjavaagent.Profiler;
 
 import java.nio.file.Paths;
@@ -13,16 +14,26 @@ public class ComboRunner
 {
     public static void main(String[] args)
     {
-        // AWS CodeGuru profiler
-        System.setProperty("aws.region", "eu-west-1");
+        startProfiler(ProfilerSettings.from(System.getenv()));
+        SpringApplication.run(ComboRunner.class, args);
+    }
 
-        new Profiler.Builder()
-                .profilingGroupName("WordsCombo-ProfilingGroup")
+    /**
+     * Starts AWS CodeGuru Profiler unless AWS_CODEGURU_PROFILER_ENABLED=false (see {@link ProfilerSettings}).
+     * The region goes to the profiler only, rather than through the JVM-wide aws.region property.
+     */
+    private static void startProfiler(ProfilerSettings settings)
+    {
+        if( !settings.enabled() )
+        {
+            return;
+        }
+
+        Profiler.builder()
+                .profilingGroupName(settings.profilingGroup())
+                .awsRegionToReportTo(Region.of(settings.region()))
                 .build()
                 .start();
-
-        SpringApplication.run(ComboRunner.class, args);
-
     }
 
     /**
