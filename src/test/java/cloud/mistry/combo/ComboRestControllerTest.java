@@ -57,30 +57,54 @@ class ComboRestControllerTest
     }
 
     @Test
-    void invalidWordIsRejectedWith400() throws Exception
+    void invalidWordIsRejectedWithProblemDetail() throws Exception
     {
         mvc.perform(get("/combo/words/BOO"))
            .andExpect(status().isBadRequest())
-           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-           .andExpect(jsonPath("$.error").isString());
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+           .andExpect(jsonPath("$.status").value(400))
+           .andExpect(jsonPath("$.title").value("Bad Request"))
+           .andExpect(jsonPath("$.detail").value("Word must be exactly 6 letters (A-Z)"));
     }
 
     @Test
-    void invalidNumberIsRejectedWith400() throws Exception
+    void invalidNumberIsRejectedWithProblemDetail() throws Exception
     {
         mvc.perform(get("/combo/numbers/12345X"))
            .andExpect(status().isBadRequest())
-           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-           .andExpect(jsonPath("$.error").isString());
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+           .andExpect(jsonPath("$.status").value(400))
+           .andExpect(jsonPath("$.title").value("Bad Request"))
+           .andExpect(jsonPath("$.detail").value("Number must be exactly 6 digits"));
+    }
+
+    /** An Accept header Spring can't parse must still get the problem body, not an empty 400. */
+    @Test
+    void malformedAcceptHeaderStillGetsProblemDetail() throws Exception
+    {
+        mvc.perform(get("/combo/words/BOO").header(HttpHeaders.ACCEPT, "garbage"))
+           .andExpect(status().isBadRequest())
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+           .andExpect(jsonPath("$.detail").value("Word must be exactly 6 letters (A-Z)"));
+    }
+
+    /** The request path holds the input, so this also catches a problem whose {@code instance} is set from it. */
+    @Test
+    void rejectedInputIsNotEchoedBack() throws Exception
+    {
+        mvc.perform(get("/combo/words/XYZZY"))
+           .andExpect(status().isBadRequest())
+           .andExpect(content().string(not(containsString("XYZZY"))));
     }
 
     @Test
-    void rejectedInputIsNotEchoedBackToBrowser() throws Exception
+    void rejectedHtmlIsNotEchoedBackToBrowser() throws Exception
     {
         mvc.perform(get("/combo/words/{word}", "<img src=x onerror=alert(1)>")
                 .header(HttpHeaders.ACCEPT, BROWSER_ACCEPT))
            .andExpect(status().isBadRequest())
-           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-           .andExpect(content().string(not(containsString("<img"))));
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+           // "img" rather than "<img", so a URL-encoded echo (%3Cimg) fails too.
+           .andExpect(content().string(not(containsString("img"))));
     }
 }
