@@ -6,7 +6,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Reports "dictionary" DOWN when no words loaded, since number lookups can't find anything then.
- * application.properties puts it in the readiness group only: a restart won't make the file appear.
+ * application.properties adds it to the readiness group but not liveness, because a restart won't make the
+ * file appear. The root /actuator/health includes every indicator, so it goes DOWN too.
  */
 @Component
 class DictionaryHealthIndicator implements HealthIndicator

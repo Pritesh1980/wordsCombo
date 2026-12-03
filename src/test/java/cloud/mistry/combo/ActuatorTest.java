@@ -1,6 +1,8 @@
 package cloud.mistry.combo;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -49,11 +51,15 @@ class ActuatorTest
            .andExpect(content().string(containsString("jvm_memory_used_bytes")));
     }
 
-    /** Only health and prometheus are exposed: env, beans and the rest can leak configuration. */
-    @Test
-    void otherEndpointsAreNotExposed() throws Exception
+    /**
+     * Only health and prometheus are exposed. These leak configuration or memory (env, heapdump...),
+     * or change behaviour (loggers accepts POST to set log levels, so DEBUG would log user input).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"env", "beans", "configprops", "mappings", "heapdump", "threaddump", "loggers", "metrics"})
+    void otherEndpointsAreNotExposed(String endpoint) throws Exception
     {
-        mvc.perform(get("/actuator/env"))
+        mvc.perform(get("/actuator/" + endpoint))
            .andExpect(status().isNotFound());
     }
 }

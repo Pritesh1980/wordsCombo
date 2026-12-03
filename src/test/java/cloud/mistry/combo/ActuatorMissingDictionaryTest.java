@@ -32,6 +32,15 @@ class ActuatorMissingDictionaryTest
            .andExpect(jsonPath("$.status").value("DOWN"));
     }
 
+    /** The root health includes every indicator, so it is DOWN too: don't point a liveness or load-balancer check at it. */
+    @Test
+    void rootHealthIsDownWithoutDictionary() throws Exception
+    {
+        mvc.perform(get("/actuator/health"))
+           .andExpect(status().isServiceUnavailable())
+           .andExpect(jsonPath("$.status").value("DOWN"));
+    }
+
     @Test
     void livenessStaysUpWithoutDictionary() throws Exception
     {
