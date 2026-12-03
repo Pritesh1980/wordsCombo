@@ -12,6 +12,11 @@ A Spring Boot 4 application on Java 21. Build and test with `mvn verify`, run wi
 
 Endpoints (JSON):
 - `GET /combo`: health check. 503 if the dictionary didn't load.
+- `GET /actuator/health/readiness` and `/actuator/health/liveness`: Kubernetes probes. Readiness is DOWN (503)
+  without a dictionary; liveness isn't, since a restart won't fix that. The root `/actuator/health` is DOWN
+  too, so don't use it for liveness or load-balancer checks.
+- `GET /actuator/prometheus`: metrics for Prometheus. Only health and prometheus are exposed (plus the
+  `/actuator` index that links to them).
 - `GET /combo/words/{word}`: e.g. `localhost:8080/combo/words/random` returns `[8,1,4,4,5,3]`
 - `GET /combo/numbers/{number}`: e.g. `localhost:8080/combo/numbers/814453` returns `["RANDEM","RANDOM"]`
 
@@ -32,8 +37,8 @@ Configuration:
 The image builds the jar itself, so no `mvn package` is needed first.
 
 Usage:
-- Build: `docker build -t combo:0.0.2 .`
-- Run: `docker run -p 8080:8080 combo:0.0.2`
+- Build: `docker build -t combo:0.0.3 .`
+- Run: `docker run -p 8080:8080 combo:0.0.3`
 
 # Swagger
 OpenAPI docs via springdoc.

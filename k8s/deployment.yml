@@ -14,23 +14,23 @@ spec:
     spec:
       containers:
         - name: combo
-          image: combo:0.0.2
+          image: combo:0.0.3
           ports:
             - containerPort: 8080
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false
-          # /combo returns 503 until the dictionary has loaded, so the pod only gets traffic once
-          # number lookups can work.
+          # Readiness is DOWN (503) without a dictionary, so the pod only gets traffic once number
+          # lookups can work. Liveness ignores the dictionary: a restart wouldn't make it appear.
           readinessProbe:
             httpGet:
-              path: /combo
+              path: /actuator/health/readiness
               port: 8080
             initialDelaySeconds: 10
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /combo
+              path: /actuator/health/liveness
               port: 8080
             initialDelaySeconds: 30
             periodSeconds: 20
