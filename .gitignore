@@ -1,0 +1,12 @@
+# Maven build output
+target/
+
+# IntelliJ module files (the shared project settings in .idea/ stay tracked)
+*.iml
+
+# macOS
+.DS_Store
+
+# Local-only: agent tooling state and a symlink to a sibling checkout
+.ijfw/
+/jenkins
