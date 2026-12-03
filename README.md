@@ -12,6 +12,9 @@ A Spring Boot 4 application on Java 21. Build and test with `mvn verify`, run wi
 
 Endpoints (JSON):
 - `GET /combo`: health check. 503 if the dictionary didn't load.
+- `GET /actuator/health/readiness` and `/actuator/health/liveness`: Kubernetes probes. Readiness is DOWN (503)
+  without a dictionary; liveness isn't, since a restart won't fix that.
+- `GET /actuator/prometheus`: metrics for Prometheus. No other Actuator endpoints are exposed.
 - `GET /combo/words/{word}`: e.g. `localhost:8080/combo/words/random` returns `[8,1,4,4,5,3]`
 - `GET /combo/numbers/{number}`: e.g. `localhost:8080/combo/numbers/814453` returns `["RANDEM","RANDOM"]`
 

@@ -106,8 +106,11 @@ jobs:
     - name: Smoke test the container
       run: |
         docker run -d --name combo -p 8080:8080 wordscombo:ci
-        for i in $(seq 1 30); do curl -sf localhost:8080/combo && break; sleep 2; done
+        for i in $(seq 1 30); do curl -sf localhost:8080/actuator/health/readiness && break; sleep 2; done
+        curl -sf localhost:8080/actuator/health/readiness
+        curl -sf localhost:8080/actuator/health/liveness
         curl -sf localhost:8080/combo
+        curl -sf localhost:8080/actuator/prometheus | grep -q '^jvm_memory_used_bytes'
         test "$(curl -sf localhost:8080/combo/numbers/813358)" = '["HAMMER","HUMMER","RAMMER","RUMMER"]'
         test "$(docker exec combo id -u)" = 10001
     - name: Container logs

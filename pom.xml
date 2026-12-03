@@ -55,6 +55,22 @@
             </exclusions>
         </dependency>
 
+        <!-- Health probes (/actuator/health/liveness and /readiness) and Prometheus metrics (/actuator/prometheus). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
         <!-- OpenAPI docs and Swagger UI (replaces Springfox, which stopped at Spring Boot 2). -->
         <dependency>
             <groupId>org.springdoc</groupId>

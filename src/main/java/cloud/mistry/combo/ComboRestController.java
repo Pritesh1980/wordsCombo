@@ -35,7 +35,7 @@ class ComboRestController
         {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body("Combo Analysis not initialised. Sorry.");
         }
-        return ResponseEntity.ok("Combo Analysis ready to rock and roll - 2020!");
+        return ResponseEntity.ok("Combo Analysis ready.");
     }
 
     @Operation(summary = "Takes in a 6 letter word and returns the numerical pattern for it.")
