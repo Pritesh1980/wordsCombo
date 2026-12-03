@@ -96,6 +96,13 @@
                 </exclusion>
             </exclusions>
         </dependency>
+
+        <!-- Runs the real Docker image in DockerImageIT. -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
 
@@ -165,6 +172,7 @@
                     </excludedMethods>
                     <excludedTestClasses>
                         <param>cloud.mistry.combo.StressRunner</param>
+                        <param>cloud.mistry.combo.*IT</param>
                     </excludedTestClasses>
                     <outputFormats>
                         <param>HTML</param>
@@ -172,6 +180,13 @@
                     </outputFormats>
                     <timestampedReports>false</timestampedReports>
                 </configuration>
+            </plugin>
+
+            <!-- Runs *IT classes in the integration-test phase (Spring Boot's parent configures the goals).
+                 DockerImageIT is skipped unless -Dcombo.image names an image to test. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
             </plugin>
 
             <!-- Repackages target/wordsCombo-1.0-SNAPSHOT.jar as the runnable jar (java -jar). -->

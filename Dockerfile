@@ -2,7 +2,10 @@
 # jar left in target/ from an older build.
 FROM maven:3-eclipse-temurin-21 AS build
 WORKDIR /build
+# Dependencies first, in a layer of their own that only rebuilds when pom.xml changes. CI keeps the
+# layers between runs, so most builds skip the downloads from Maven Central.
 COPY pom.xml .
+RUN mvn -B dependency:go-offline
 COPY src src
 # The unit tests read the repo's dictionary.
 COPY words words
