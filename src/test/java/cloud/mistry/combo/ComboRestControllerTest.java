@@ -78,6 +78,16 @@ class ComboRestControllerTest
            .andExpect(jsonPath("$.detail").value("Number must be exactly 6 digits"));
     }
 
+    /** An Accept header Spring can't parse must still get the problem body, not an empty 400. */
+    @Test
+    void malformedAcceptHeaderStillGetsProblemDetail() throws Exception
+    {
+        mvc.perform(get("/combo/words/BOO").header(HttpHeaders.ACCEPT, "garbage"))
+           .andExpect(status().isBadRequest())
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+           .andExpect(jsonPath("$.detail").value("Word must be exactly 6 letters (A-Z)"));
+    }
+
     /** The request path holds the input, so this also catches a problem whose {@code instance} is set from it. */
     @Test
     void rejectedInputIsNotEchoedBack() throws Exception

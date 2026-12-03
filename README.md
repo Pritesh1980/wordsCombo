@@ -15,8 +15,9 @@ Endpoints (JSON):
 - `GET /combo/words/{word}`: e.g. `localhost:8080/combo/words/random` returns `[8,1,4,4,5,3]`
 - `GET /combo/numbers/{number}`: e.g. `localhost:8080/combo/numbers/814453` returns `["RANDEM","RANDOM"]`
 
-Invalid input returns 400 as an RFC 9457 problem detail (`application/problem+json`), e.g.
+An invalid word or number returns 400 as an RFC 9457 problem detail (`application/problem+json`), e.g.
 `{"detail":"Number must be exactly 6 digits","status":400,"title":"Bad Request"}`.
+Other errors, such as an unknown path (404), still use Spring Boot's default error body.
 
 Configuration:
 - `combo.dictionary`: word list to load (default `/usr/share/dict/words`), e.g. `--combo.dictionary=words`

@@ -36,6 +36,15 @@ class ComboApplicationTest
     }
 
     @Test
+    void apiDocsDescribeTheProblemDetailFor400() throws Exception
+    {
+        mvc.perform(get("/v3/api-docs"))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$.paths['/combo/words/{word}'].get.responses['400'].content['application/problem+json']").exists())
+           .andExpect(jsonPath("$.paths['/combo/numbers/{number}'].get.responses['400'].content['application/problem+json']").exists());
+    }
+
+    @Test
     void swaggerUiIsServed() throws Exception
     {
         mvc.perform(get("/swagger-ui.html"))

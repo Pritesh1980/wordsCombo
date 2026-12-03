@@ -1,13 +1,18 @@
 package cloud.mistry.combo;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -52,12 +57,20 @@ class ComboRestController
     }
 
     /**
-     * Invalid input gets a 400 problem detail (RFC 9457) as application/problem+json, whatever the
-     * client asks for, so a browser never renders it as HTML. The detail is our own message, never the input.
+     * Invalid input gets a 400 problem detail (RFC 9457). The Content-Type is pinned to application/problem+json
+     * so it never depends on the Accept header: a browser never gets HTML, and an Accept header Spring can't
+     * parse still gets a body. The detail is Combo's fixed validation message, which never includes the input.
      */
+    // @ResponseStatus makes springdoc list this 400 on every endpoint; @ApiResponse gives it the real media type.
     @ExceptionHandler(IllegalArgumentException.class)
-    ProblemDetail badRequest(IllegalArgumentException ex)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ApiResponse(responseCode = "400", description = "Invalid word or number",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    ResponseEntity<ProblemDetail> badRequest(IllegalArgumentException ex)
     {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        return ResponseEntity.badRequest()
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage()));
     }
 }
