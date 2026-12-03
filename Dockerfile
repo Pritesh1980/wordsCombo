@@ -11,6 +11,11 @@ RUN mvn -B package
 # Runtime stage: JRE only.
 FROM eclipse-temurin:21-jre-alpine
 
+# The source label links the image published to ghcr.io to this repo (its package page, and the
+# permissions CI's token gets to push it). CI adds org.opencontainers.image.revision.
+LABEL org.opencontainers.image.source="https://github.com/Pritesh1980/wordsCombo" \
+      org.opencontainers.image.description="WordsCombo: 6-letter words to 6-digit number patterns and back"
+
 # Number lookups read this file (the combo.dictionary property defaults to it).
 COPY words /usr/share/dict/words
 COPY --from=build /build/target/wordsCombo-1.0-SNAPSHOT.jar /app/combo.jar

@@ -40,13 +40,18 @@ Usage:
 - Build: `docker build -t combo:0.0.3 .`
 - Run: `docker run -p 8080:8080 combo:0.0.3`
 
+CI publishes every `master` build to GitHub Container Registry, tagged `sha-<short commit>` and `latest`:
+- `docker run -p 8080:8080 ghcr.io/pritesh1980/wordscombo:latest`
+
 # Swagger
 OpenAPI docs via springdoc.
 - http://localhost:8080/swagger-ui.html
 - http://localhost:8080/v3/api-docs
 
 # Kubernetes
-Kubernetes deployment and service configurations are in the k8s folder
+Kubernetes deployment and service configurations are in the k8s folder. The deployment runs the
+published `ghcr.io/pritesh1980/wordscombo:latest`. To run a local build instead (e.g. Docker Desktop's
+cluster), apply it and then `kubectl set image deployment/combo-deploy combo=combo:0.0.3`.
 
 Usage examples:
 - `kubectl get pods`
