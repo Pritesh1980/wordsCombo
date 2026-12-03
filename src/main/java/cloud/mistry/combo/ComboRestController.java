@@ -3,7 +3,7 @@ package cloud.mistry.combo;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Map;
 
 
 @Tag(name = "Words Combo App", description = "Generates word and number combinations following a set pattern.")
@@ -53,14 +52,12 @@ class ComboRestController
     }
 
     /**
-     * Invalid input gets a 400 with a JSON body. The Content-Type is fixed to JSON so a browser
-     * never renders the response as HTML.
+     * Invalid input gets a 400 problem detail (RFC 9457) as application/problem+json, whatever the
+     * client asks for, so a browser never renders it as HTML. The detail is our own message, never the input.
      */
     @ExceptionHandler(IllegalArgumentException.class)
-    ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException ex)
+    ProblemDetail badRequest(IllegalArgumentException ex)
     {
-        return ResponseEntity.badRequest()
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("error", ex.getMessage()));
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 }
