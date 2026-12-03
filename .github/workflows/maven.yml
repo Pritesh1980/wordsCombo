@@ -1,5 +1,5 @@
 # Builds and tests on Java 21, runs SonarQube Cloud analysis, runs PIT mutation testing, and builds and
-# smoke-tests the Docker image.
+# smoke-tests the Docker image, publishing it to GitHub Container Registry on master.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/building-and-testing-java-with-maven
 
 name: Java CI with Maven
@@ -92,17 +92,22 @@ jobs:
         if-no-files-found: ignore
 
   # Builds the image the way the deploy pipelines do, then checks the container really serves
-  # requests: dictionary present, not running as root.
+  # requests: dictionary present, not running as root. On master, pushes that same tested image to
+  # ghcr.io/pritesh1980/wordscombo. Pull requests build and test it but never push.
   docker:
 
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
 
     steps:
     - name: Check out repository
       uses: actions/checkout@v7
     - name: Build image
-      run: docker build -t wordscombo:ci .
+      # The revision label lets anyone trace a published image back to its commit.
+      run: docker build --label org.opencontainers.image.revision=${{ github.sha }} -t wordscombo:ci .
     - name: Smoke test the container
       run: |
         docker run -d --name combo -p 8080:8080 wordscombo:ci
@@ -113,6 +118,20 @@ jobs:
         curl -sf localhost:8080/actuator/prometheus | grep -q '^jvm_memory_used_bytes'
         test "$(curl -sf localhost:8080/combo/numbers/813358)" = '["HAMMER","HUMMER","RAMMER","RUMMER"]'
         test "$(docker exec combo id -u)" = 10001
+        test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.source" }}' wordscombo:ci)" = https://github.com/Pritesh1980/wordsCombo
+    - name: Publish to GitHub Container Registry
+      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+      env:
+        REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        # Registry names must be lowercase; the repo is Pritesh1980/wordsCombo.
+        image="ghcr.io/${GITHUB_REPOSITORY,,}"
+        echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        for tag in "sha-${GITHUB_SHA::7}" latest; do
+          docker tag wordscombo:ci "$image:$tag"
+          docker push "$image:$tag"
+        done
+        echo "Published \`$image:sha-${GITHUB_SHA::7}\` and \`$image:latest\`." >> "$GITHUB_STEP_SUMMARY"
     - name: Container logs
       if: always()
       run: docker logs combo || true
