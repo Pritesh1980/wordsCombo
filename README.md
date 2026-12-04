@@ -29,6 +29,10 @@ Configuration:
 
 # Tests
 - `mvn verify`: unit and API tests, plus JaCoCo coverage in `target/site/jacoco/`.
+- `DockerImageIT` runs the real Docker image with Testcontainers (probes, dictionary, user, labels). It needs Docker
+  and an image, and is skipped otherwise:
+  `docker build -t combo:local . && mvn test-compile failsafe:integration-test failsafe:verify -Dcombo.image=combo:local`.
+  CI runs it against the image it then publishes.
 - `mvn test-compile org.pitest:pitest-maven:mutationCoverage`: mutation testing with PIT, about a minute.
   It makes small changes to the code and checks some test fails for each. Report: `target/pit-reports/index.html`.
   CI runs it too: the score is in the job summary and the report is attached to the run as `pit-report`.

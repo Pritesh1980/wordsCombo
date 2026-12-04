@@ -1,5 +1,5 @@
-# Builds and tests on Java 21, runs SonarQube Cloud analysis, runs PIT mutation testing, and builds and
-# smoke-tests the Docker image, publishing it to GitHub Container Registry on master.
+# Builds and tests on Java 21, runs SonarQube Cloud analysis, runs PIT mutation testing, and builds the
+# Docker image and tests it with Testcontainers, publishing it to GitHub Container Registry on master.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/building-and-testing-java-with-maven
 
 name: Java CI with Maven
@@ -31,7 +31,14 @@ jobs:
       with:
         distribution: temurin
         java-version: 21
-        cache: maven
+    # One cache per job, since each job needs different plugins. When pom.xml changes, restore-keys
+    # brings back the job's last cache, so only new dependencies come from Maven Central.
+    - name: Cache Maven repository
+      uses: actions/cache@v6
+      with:
+        path: ~/.m2/repository
+        key: maven-build-${{ hashFiles('pom.xml') }}
+        restore-keys: maven-build-
     # Tests, the jar, and target/site/jacoco/jacoco.xml (coverage for SonarQube Cloud).
     - name: Build and test
       run: mvn -B verify --file pom.xml
@@ -57,7 +64,14 @@ jobs:
       with:
         distribution: temurin
         java-version: 21
-        cache: maven
+    # One cache per job, since each job needs different plugins. When pom.xml changes, restore-keys
+    # brings back the job's last cache, so only new dependencies come from Maven Central.
+    - name: Cache Maven repository
+      uses: actions/cache@v6
+      with:
+        path: ~/.m2/repository
+        key: maven-mutation-${{ hashFiles('pom.xml') }}
+        restore-keys: maven-mutation-
     - name: Run PIT
       # shell: bash adds pipefail, so a failed run still fails the step despite the tee.
       shell: bash
@@ -91,8 +105,8 @@ jobs:
         path: target/pit-reports/
         if-no-files-found: ignore
 
-  # Builds the image the way the deploy pipelines do, then checks the container really serves
-  # requests: dictionary present, not running as root. On master, pushes that same tested image to
+  # Builds the image the way the deploy pipelines do, then tests that image with DockerImageIT
+  # (Testcontainers): probes, dictionary, user, labels. On master, pushes that same tested image to
   # ghcr.io/pritesh1980/wordscombo. Pull requests build and test it but never push.
   docker:
 
@@ -105,20 +119,35 @@ jobs:
     steps:
     - name: Check out repository
       uses: actions/checkout@v7
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v4
+    # Layers are kept in the GitHub Actions cache between runs, so the Dockerfile's Maven dependency
+    # layer is only rebuilt (and re-downloaded) when pom.xml changes.
     - name: Build image
-      # The revision label lets anyone trace a published image back to its commit.
-      run: docker build --label org.opencontainers.image.revision=${{ github.sha }} -t wordscombo:ci .
-    - name: Smoke test the container
-      run: |
-        docker run -d --name combo -p 8080:8080 wordscombo:ci
-        for i in $(seq 1 30); do curl -sf localhost:8080/actuator/health/readiness && break; sleep 2; done
-        curl -sf localhost:8080/actuator/health/readiness
-        curl -sf localhost:8080/actuator/health/liveness
-        curl -sf localhost:8080/combo
-        curl -sf localhost:8080/actuator/prometheus | grep -q '^jvm_memory_used_bytes'
-        test "$(curl -sf localhost:8080/combo/numbers/813358)" = '["HAMMER","HUMMER","RAMMER","RUMMER"]'
-        test "$(docker exec combo id -u)" = 10001
-        test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.source" }}' wordscombo:ci)" = https://github.com/Pritesh1980/wordsCombo
+      uses: docker/build-push-action@v7
+      with:
+        context: .
+        load: true
+        tags: wordscombo:ci
+        # The revision label lets anyone trace a published image back to its commit.
+        labels: org.opencontainers.image.revision=${{ github.sha }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 21
+    # One cache per job, since each job needs different plugins. When pom.xml changes, restore-keys
+    # brings back the job's last cache, so only new dependencies come from Maven Central.
+    - name: Cache Maven repository
+      uses: actions/cache@v6
+      with:
+        path: ~/.m2/repository
+        key: maven-docker-${{ hashFiles('pom.xml') }}
+        restore-keys: maven-docker-
+    - name: Test the image
+      run: mvn -B test-compile failsafe:integration-test failsafe:verify -Dcombo.image=wordscombo:ci --file pom.xml
     - name: Publish to GitHub Container Registry
       if: github.event_name == 'push' && github.ref == 'refs/heads/master'
       env:
@@ -132,6 +161,3 @@ jobs:
           docker push "$image:$tag"
         done
         echo "Published \`$image:sha-${GITHUB_SHA::7}\` and \`$image:latest\`." >> "$GITHUB_STEP_SUMMARY"
-    - name: Container logs
-      if: always()
-      run: docker logs combo || true
