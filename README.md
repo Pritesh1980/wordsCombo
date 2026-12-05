@@ -33,6 +33,11 @@ Configuration:
   and an image, and is skipped otherwise:
   `docker build -t combo:local . && mvn test-compile failsafe:integration-test failsafe:verify -Dcombo.image=combo:local`.
   CI runs it against the image it then publishes.
+- `k8s/kind-test.sh IMAGE` deploys `k8s/` to a [kind](https://kind.sigs.k8s.io/) cluster running `IMAGE` instead of
+  the published `:latest`, then checks the rollout (probes, `runAsNonRoot`) and a number lookup through
+  `combo-service`. It only uses the kind cluster's kubectl context, never your current one:
+  `docker build -t combo:local . && kind create cluster && k8s/kind-test.sh combo:local`.
+  CI runs it after `DockerImageIT` and publishes only if both pass.
 - `mvn test-compile org.pitest:pitest-maven:mutationCoverage`: mutation testing with PIT, about a minute.
   It makes small changes to the code and checks some test fails for each. Report: `target/pit-reports/index.html`.
   CI runs it too: the score is in the job summary and the report is attached to the run as `pit-report`.
@@ -56,6 +61,7 @@ OpenAPI docs via springdoc.
 Kubernetes deployment and service configurations are in the k8s folder. The deployment runs the
 published `ghcr.io/pritesh1980/wordscombo:latest`. To run a local build instead (e.g. Docker Desktop's
 cluster), apply it and then `kubectl set image deployment/combo-deploy combo=combo:0.0.3`.
+CI deploys both files to a kind cluster before publishing an image (`k8s/kind-test.sh`, see Tests).
 
 Usage examples:
 - `kubectl get pods`
@@ -69,5 +75,4 @@ Usage examples:
 - `kubectl get services`
 - `kubectl port-forward service/combo-service 8081:80`
 - `kubectl delete deployment combo-deploy`
-- `kubectl delete service combo-service`
 - `kubectl delete service combo-service`
