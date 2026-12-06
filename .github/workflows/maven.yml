@@ -1,5 +1,6 @@
 # Builds and tests on Java 21, runs SonarQube Cloud analysis, runs PIT mutation testing, and builds the
-# Docker image and tests it with Testcontainers, publishing it to GitHub Container Registry on master.
+# Docker image and tests it with Testcontainers and on a kind cluster, publishing it to GitHub Container
+# Registry on master.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/building-and-testing-java-with-maven
 
 name: Java CI with Maven
@@ -106,8 +107,8 @@ jobs:
         if-no-files-found: ignore
 
   # Builds the image the way the deploy pipelines do, then tests that image with DockerImageIT
-  # (Testcontainers): probes, dictionary, user, labels. On master, pushes that same tested image to
-  # ghcr.io/pritesh1980/wordscombo. Pull requests build and test it but never push.
+  # (Testcontainers: probes, dictionary, user, labels) and by deploying k8s/ to a kind cluster. On master,
+  # pushes that same tested image to ghcr.io/pritesh1980/wordscombo. Pull requests never push.
   docker:
 
     runs-on: ubuntu-latest
@@ -148,6 +149,15 @@ jobs:
         restore-keys: maven-docker-
     - name: Test the image
       run: mvn -B test-compile failsafe:integration-test failsafe:verify -Dcombo.image=wordscombo:ci --file pom.xml
+    # A throwaway cluster; the action also installs a matching kubectl and deletes the cluster afterwards.
+    - name: Create kind cluster
+      uses: helm/kind-action@v1
+      with:
+        cluster_name: kind
+    # Deploys k8s/deployment.yml and service.yml running this image (not the published :latest), then
+    # checks the rollout (probes, runAsNonRoot) and a number lookup through combo-service.
+    - name: Test the k8s manifests
+      run: k8s/kind-test.sh wordscombo:ci
     - name: Publish to GitHub Container Registry
       if: github.event_name == 'push' && github.ref == 'refs/heads/master'
       env:
