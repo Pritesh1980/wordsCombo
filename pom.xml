@@ -166,12 +166,11 @@
                     <targetTests>
                         <param>cloud.mistry.combo.*</param>
                     </targetTests>
-                    <!-- main() only starts Spring; StressRunner is a manual timing program. -->
+                    <!-- main() only starts Spring. -->
                     <excludedMethods>
                         <param>main</param>
                     </excludedMethods>
                     <excludedTestClasses>
-                        <param>cloud.mistry.combo.StressRunner</param>
                         <param>cloud.mistry.combo.*IT</param>
                     </excludedTestClasses>
                     <outputFormats>
