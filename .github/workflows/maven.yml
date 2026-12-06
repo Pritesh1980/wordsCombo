@@ -1,6 +1,6 @@
 # Builds and tests on Java 21, runs SonarQube Cloud analysis, runs PIT mutation testing, and builds the
-# Docker image and tests it with Testcontainers and on a kind cluster, publishing it to GitHub Container
-# Registry on master.
+# Docker image, tests it with Testcontainers, on a kind cluster and under load (k6), and publishes it to
+# GitHub Container Registry on master.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/building-and-testing-java-with-maven
 
 name: Java CI with Maven
@@ -107,8 +107,9 @@ jobs:
         if-no-files-found: ignore
 
   # Builds the image the way the deploy pipelines do, then tests that image with DockerImageIT
-  # (Testcontainers: probes, dictionary, user, labels) and by deploying k8s/ to a kind cluster. On master,
-  # pushes that same tested image to ghcr.io/pritesh1980/wordscombo. Pull requests never push.
+  # (Testcontainers: probes, dictionary, user, labels), by deploying k8s/ to a kind cluster, and with a k6
+  # load test. On master, pushes that same tested image to ghcr.io/pritesh1980/wordscombo. Pull requests
+  # never push.
   docker:
 
     runs-on: ubuntu-latest
@@ -158,6 +159,41 @@ jobs:
     # checks the rollout (probes, runAsNonRoot) and a number lookup through combo-service.
     - name: Test the k8s manifests
       run: k8s/kind-test.sh wordscombo:ci
+    # Pinned so a new k6 release can't change how the thresholds behave; Dependabot doesn't bump it.
+    - name: Set up k6
+      uses: grafana/setup-k6-action@v1
+      with:
+        k6-version: '2.4.0'
+    # Runs the image on the runner and puts it under load (k6/load-test.js). k6 exits 99, failing the job,
+    # on unexpected statuses, failed checks, slow percentiles or requests it couldn't start on time.
+    - name: Load test
+      run: |
+        docker run -d --name combo-load -p 8080:8080 wordscombo:ci
+        status=0
+        timeout 60 bash -c 'until curl -fs localhost:8080/actuator/health/readiness >/dev/null; do sleep 1; done' \
+          && k6 run --summary-export=k6-summary.json k6/load-test.js || status=$?
+        [ "$status" -eq 0 ] || docker logs --tail 50 combo-load
+        exit "$status"
+    - name: Write load test summary
+      if: always() && hashFiles('k6-summary.json') != ''
+      shell: bash
+      run: |
+        python3 - k6-summary.json >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+        import json, sys
+        m = json.load(open(sys.argv[1]))["metrics"]
+        print("### Load test (k6)\n")
+        print(f"{m['http_reqs']['count']} requests at {m['http_reqs']['rate']:.0f}/s; "
+              f"unexpected statuses {m['http_req_failed']['value']:.2%}; "
+              f"dropped {m.get('dropped_iterations', {}).get('count', 0)}.\n")
+        print("| Lookup | median | p95 | p99 | max |\n|---|---|---|---|---|")
+        for name in ("numbers", "words"):
+            t = m.get(f"http_req_duration{{name:{name}}}")
+            if t:
+                print(f"| {name} | " + " | ".join(f"{t[s]:.1f} ms" for s in ("med", "p(95)", "p(99)", "max")) + " |")
+        # In --summary-export, a threshold's value is true when it was crossed.
+        crossed = [f"`{metric}` {rule}" for metric, v in m.items() for rule, bad in v.get("thresholds", {}).items() if bad]
+        print("\n" + ("Thresholds crossed: " + ", ".join(crossed) if crossed else "All thresholds passed."))
+        EOF
     - name: Publish to GitHub Container Registry
       if: github.event_name == 'push' && github.ref == 'refs/heads/master'
       env:

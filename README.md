@@ -37,7 +37,13 @@ Configuration:
   the published `:latest`, then checks the rollout (probes, `runAsNonRoot`) and a number lookup through
   `combo-service`. It only uses the kind cluster's kubectl context, never your current one:
   `docker build -t combo:local . && kind create cluster && k8s/kind-test.sh combo:local`.
-  CI runs it after `DockerImageIT` and publishes only if both pass.
+  CI runs it after `DockerImageIT`.
+- `k6/load-test.js` is a [k6](https://grafana.com/docs/k6/) HTTP load test: 30 s ramping to 500 requests/s of random
+  number lookups, word lookups and invalid input. It fails (exit code 99) on an unexpected status, a failed check,
+  p95 over 50 ms or p99 over 200 ms, or requests k6 couldn't start on time because the server fell behind.
+  With the app on port 8080: `k6 run k6/load-test.js`, or without installing k6:
+  `docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6:2.4.0 run - <k6/load-test.js`.
+  CI runs it against the image last, publishing only if all three image tests pass; the numbers are in the job summary.
 - `mvn test-compile org.pitest:pitest-maven:mutationCoverage`: mutation testing with PIT, about a minute.
   It makes small changes to the code and checks some test fails for each. Report: `target/pit-reports/index.html`.
   CI runs it too: the score is in the job summary and the report is attached to the run as `pit-report`.
