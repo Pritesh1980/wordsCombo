@@ -192,7 +192,16 @@ public class ComboTest
     public void testLookupNumberReturnsOnlyWholeWords()
     {
         // HADDOC, HUDDOC and RUDDOC also fit 814453, but only as the first 6 letters of longer words.
-        assertEquals(Arrays.asList("RANDEM", "RANDOM"), combo.lookupNumber("814453"));
+        assertEquals(Arrays.asList("RANDOM", "RANDEM"), combo.lookupNumber("814453"));
+    }
+
+    @org.junit.jupiter.api.Test
+    public void testLookupNumberPutsCommonWordsFirst()
+    {
+        // Alphabetical, RANDEM would come first; RANDOM is far more common.
+        assertEquals(Arrays.asList("RANDOM", "RANDEM"), combo.lookupNumber("814453"));
+        // DEWILY and DOWILY aren't in the frequency list, so they follow, in alphabetical order.
+        assertEquals(Arrays.asList("DOCILE", "DECILE", "DEWILY", "DOWILY"), combo.lookupNumber("453925"));
     }
 
     @org.junit.jupiter.api.Test
