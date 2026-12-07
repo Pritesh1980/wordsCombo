@@ -27,7 +27,8 @@ COPY --from=build /build/target/wordsCombo-1.0-SNAPSHOT.jar /app/combo.jar
 RUN adduser -D -H -u 10001 combo
 USER 10001
 
-EXPOSE 8080
+# 8080: the API and the probes (/livez, /readyz). 8081: Actuator, for Prometheus (/actuator/prometheus).
+EXPOSE 8080 8081
 
 # Exec form, so java is PID 1 and gets SIGTERM directly when the container stops.
 ENTRYPOINT ["java", "-jar", "/app/combo.jar"]

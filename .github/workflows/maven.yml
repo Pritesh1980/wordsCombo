@@ -156,7 +156,8 @@ jobs:
       with:
         cluster_name: kind
     # Deploys k8s/deployment.yml and service.yml running this image (not the published :latest), then
-    # checks the rollout (probes, runAsNonRoot) and a number lookup through combo-service.
+    # checks the rollout (probes, runAsNonRoot), a number lookup through combo-service, that the service
+    # doesn't expose /actuator/prometheus, and that the pod serves it on its management port.
     - name: Test the k8s manifests
       run: k8s/kind-test.sh wordscombo:ci
     # Pinned so a new k6 release can't change how the thresholds behave; Dependabot doesn't bump it.
@@ -170,7 +171,7 @@ jobs:
       run: |
         docker run -d --name combo-load -p 8080:8080 wordscombo:ci
         status=0
-        timeout 60 bash -c 'until curl -fs localhost:8080/actuator/health/readiness >/dev/null; do sleep 1; done' \
+        timeout 60 bash -c 'until curl -fs localhost:8080/readyz >/dev/null; do sleep 1; done' \
           && k6 run --summary-export=k6-summary.json k6/load-test.js || status=$?
         [ "$status" -eq 0 ] || docker logs --tail 50 combo-load
         exit "$status"

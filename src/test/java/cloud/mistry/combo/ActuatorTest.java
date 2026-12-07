@@ -3,52 +3,78 @@ package cloud.mistry.combo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.test.web.server.LocalManagementPort;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.web.servlet.MockMvc;
 
-import static org.hamcrest.Matchers.containsString;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import java.net.http.HttpResponse;
+
+import static cloud.mistry.combo.LocalHttp.get;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The Actuator endpoints Kubernetes and Prometheus use, with the dictionary loaded.
+ * The endpoints Kubernetes and Prometheus use, with the dictionary loaded. Actuator has its own
+ * management port, so the API's port only has the probes (/livez, /readyz). MockMvc can't reach a
+ * separate management server, so these call both random ports over HTTP.
  */
 // See ComboRestControllerTest for why PIT needs a fresh context.
 @DirtiesContext
-@SpringBootTest(properties = "combo.dictionary=words")
-@AutoConfigureMockMvc
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+                properties = {"combo.dictionary=words", LocalHttp.SERVER_ON_LOOPBACK, LocalHttp.MANAGEMENT_ON_LOOPBACK})
 class ActuatorTest
 {
-    @Autowired
-    private MockMvc mvc;
+    @LocalServerPort
+    private int serverPort;
+
+    @LocalManagementPort
+    private int managementPort;
 
     @Test
-    void readinessIsUpWithDictionary() throws Exception
+    void actuatorHasItsOwnPort()
     {
-        mvc.perform(get("/actuator/health/readiness"))
-           .andExpect(status().isOk())
-           .andExpect(jsonPath("$.status").value("UP"));
+        assertNotEquals(serverPort, managementPort);
     }
 
     @Test
-    void livenessIsUp() throws Exception
+    void readinessIsUpOnServerPort() throws Exception
     {
-        mvc.perform(get("/actuator/health/liveness"))
-           .andExpect(status().isOk())
-           .andExpect(jsonPath("$.status").value("UP"));
+        HttpResponse<String> response = get(serverPort, "/readyz");
+        assertEquals(200, response.statusCode());
+        assertEquals("{\"status\":\"UP\"}", response.body());
     }
 
     @Test
-    void prometheusServesMetrics() throws Exception
+    void livenessIsUpOnServerPort() throws Exception
     {
-        mvc.perform(get("/actuator/prometheus"))
-           .andExpect(status().isOk())
-           .andExpect(content().string(containsString("jvm_memory_used_bytes")));
+        HttpResponse<String> response = get(serverPort, "/livez");
+        assertEquals(200, response.statusCode());
+        assertEquals("{\"status\":\"UP\"}", response.body());
+    }
+
+    @Test
+    void prometheusServesMetricsOnManagementPort() throws Exception
+    {
+        HttpResponse<String> response = get(managementPort, "/actuator/prometheus");
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("jvm_memory_used_bytes"), "no JVM metrics in /actuator/prometheus");
+    }
+
+    @Test
+    void healthGroupsStayOnManagementPort() throws Exception
+    {
+        assertEquals(200, get(managementPort, "/actuator/health/readiness").statusCode());
+        assertEquals(200, get(managementPort, "/actuator/health/liveness").statusCode());
+    }
+
+    /** Whatever can reach the API (combo-service, a load balancer) can't read metrics or health details. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/actuator", "/actuator/prometheus", "/actuator/health", "/actuator/health/readiness"})
+    void actuatorIsNotOnServerPort(String path) throws Exception
+    {
+        assertEquals(404, get(serverPort, path).statusCode());
     }
 
     /**
@@ -59,7 +85,6 @@ class ActuatorTest
     @ValueSource(strings = {"env", "beans", "configprops", "mappings", "heapdump", "threaddump", "loggers", "metrics"})
     void otherEndpointsAreNotExposed(String endpoint) throws Exception
     {
-        mvc.perform(get("/actuator/" + endpoint))
-           .andExpect(status().isNotFound());
+        assertEquals(404, get(managementPort, "/actuator/" + endpoint).statusCode());
     }
 }
