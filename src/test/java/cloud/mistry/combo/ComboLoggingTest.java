@@ -98,5 +98,20 @@ class ComboLoggingTest
         assertTrue(logged.get(0).startsWith("INFO "), logged::toString);
         assertTrue(logged.get(0).contains("17462 words"), logged::toString);
         assertTrue(logged.get(0).contains("13947 numbers"), logged::toString);
+        assertTrue(logged.get(0).contains("12654 of them ranked"), logged::toString);
+    }
+
+    @Test
+    void missingFrequencyListLogsAnErrorAndStillLoadsTheDictionary()
+    {
+        new Combo(Path.of("words"), null);
+
+        List<String> logged = messagesAtInfoOrAbove();
+        assertEquals(2, logged.size(), logged::toString);
+        assertTrue(logged.get(0).startsWith("ERROR "), logged::toString);
+        assertTrue(logged.get(0).contains("word frequency list"), logged::toString);
+        assertTrue(logged.get(1).startsWith("INFO "), logged::toString);
+        assertTrue(logged.get(1).contains("17462 words"), logged::toString);
+        assertTrue(logged.get(1).contains("0 of them ranked"), logged::toString);
     }
 }

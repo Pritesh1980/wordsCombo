@@ -49,7 +49,7 @@ class ComboRestController
         return myCombo.lookupWord(word);
     }
 
-    @Operation(summary = "Converts a 6 digit number into the real words that could have produced it.")
+    @Operation(summary = "Converts a 6 digit number into the real words that could have produced it, most common first.")
     @GetMapping("/combo/numbers/{number}")
     List<String> lookupNumber(@PathVariable("number") String number)
     {

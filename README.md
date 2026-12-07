@@ -18,7 +18,8 @@ Endpoints (JSON):
 - `GET /actuator/prometheus`: metrics for Prometheus. Only health and prometheus are exposed (plus the
   `/actuator` index that links to them).
 - `GET /combo/words/{word}`: e.g. `localhost:8080/combo/words/random` returns `[8,1,4,4,5,3]`
-- `GET /combo/numbers/{number}`: e.g. `localhost:8080/combo/numbers/814453` returns `["RANDEM","RANDOM"]`
+- `GET /combo/numbers/{number}`: e.g. `localhost:8080/combo/numbers/814453` returns `["RANDOM","RANDEM"]`.
+  Words come most common first, then alphabetically where counts tie or a word has none (see Word frequency).
 
 An invalid word or number returns 400 as an RFC 9457 problem detail (`application/problem+json`), e.g.
 `{"detail":"Number must be exactly 6 digits","status":400,"title":"Bad Request"}`.
@@ -26,6 +27,12 @@ Other errors, such as an unknown path (404), still use Spring Boot's default err
 
 Configuration:
 - `combo.dictionary`: word list to load (default `/usr/share/dict/words`), e.g. `--combo.dictionary=words`
+
+Word frequency: `src/main/resources/word-frequency.txt` (in the jar) counts how often each 6-letter word in `words`
+appears in English Wikipedia. It comes from `enwiki-2023-04-13.txt` in
+[IlyaSemenov/wikipedia-word-frequency](https://github.com/IlyaSemenov/wikipedia-word-frequency), MIT licence,
+copyright (c) 2015 Ilya Semenov; the file's header has the commit, how it was filtered and the full licence.
+If it's missing or unreadable, the app logs an error and number lookups fall back to alphabetical order.
 
 # Tests
 - `mvn verify`: unit and API tests, plus JaCoCo coverage in `target/site/jacoco/`.
