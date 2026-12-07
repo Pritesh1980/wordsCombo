@@ -11,6 +11,12 @@ spec:
     metadata:
       labels:
         app: combo
+      # combo-service only exposes the API, so Prometheus scrapes each pod's management port. Many
+      # Prometheus setups (e.g. the community Helm chart) find pods by these annotations.
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: /actuator/prometheus
     spec:
       containers:
         - name: combo
@@ -19,21 +25,25 @@ spec:
           # use a sha-<commit> tag; for a local build, see the README.
           image: ghcr.io/pritesh1980/wordscombo:latest
           ports:
-            - containerPort: 8080
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 8081
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false
           # Readiness is DOWN (503) without a dictionary, so the pod only gets traffic once number
           # lookups can work. Liveness ignores the dictionary: a restart wouldn't make it appear.
+          # Both are on the API's port, so they fail if the server that takes traffic stops answering.
           readinessProbe:
             httpGet:
-              path: /actuator/health/readiness
-              port: 8080
+              path: /readyz
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /actuator/health/liveness
-              port: 8080
+              path: /livez
+              port: http
             initialDelaySeconds: 30
             periodSeconds: 20

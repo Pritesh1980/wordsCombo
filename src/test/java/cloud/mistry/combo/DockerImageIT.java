@@ -23,7 +23,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Runs the real Docker image and calls it over HTTP, as a deployment would. This checks what only the
- * image can get wrong: the bundled dictionary, the user it runs as, its labels, and the probes.
+ * image can get wrong: the bundled dictionary, the user it runs as, its labels, the probes (/livez and
+ * /readyz on 8080), and the metrics on the management port (8081) only.
  * <p>
  * It tests a given image rather than building one, so CI tests the exact image it publishes. Locally:
  * <pre>
@@ -37,6 +38,12 @@ class DockerImageIT
     private static final String IMAGE = System.getProperty("combo.image", "");
 
     private static final HttpClient HTTP = HttpClient.newHttpClient();
+
+    /** The API and the probes (/livez, /readyz). */
+    private static final int SERVER_PORT = 8080;
+
+    /** Actuator: /actuator/prometheus and /actuator/health. */
+    private static final int MANAGEMENT_PORT = 8081;
 
     /** As shipped: the dictionary bundled at /usr/share/dict/words. */
     private static GenericContainer<?> combo;
@@ -68,21 +75,21 @@ class DockerImageIT
     {
         return new GenericContainer<>(DockerImageName.parse(IMAGE))
                 .withLogConsumer(new Slf4jLogConsumer(LoggerFactory.getLogger("container." + name)))
-                .withExposedPorts(8080)
-                .waitingFor(Wait.forHttp("/actuator/health/liveness").forStatusCode(200))
+                .withExposedPorts(SERVER_PORT, MANAGEMENT_PORT)
+                .waitingFor(Wait.forHttp("/livez").forPort(SERVER_PORT).forStatusCode(200))
                 .withStartupTimeout(Duration.ofMinutes(2));
     }
 
-    private static HttpResponse<String> get(GenericContainer<?> container, String path) throws IOException, InterruptedException
+    private static HttpResponse<String> get(GenericContainer<?> container, int port, String path) throws IOException, InterruptedException
     {
-        URI uri = URI.create("http://" + container.getHost() + ":" + container.getMappedPort(8080) + path);
+        URI uri = URI.create("http://" + container.getHost() + ":" + container.getMappedPort(port) + path);
         return HTTP.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     @Test
     void readinessIsUpWithBundledDictionary() throws Exception
     {
-        HttpResponse<String> response = get(combo, "/actuator/health/readiness");
+        HttpResponse<String> response = get(combo, SERVER_PORT, "/readyz");
         assertEquals(200, response.statusCode());
         assertEquals("{\"status\":\"UP\"}", response.body());
     }
@@ -90,7 +97,7 @@ class DockerImageIT
     @Test
     void numberLookupUsesBundledDictionary() throws Exception
     {
-        HttpResponse<String> response = get(combo, "/combo/numbers/813358");
+        HttpResponse<String> response = get(combo, SERVER_PORT, "/combo/numbers/813358");
         assertEquals(200, response.statusCode());
         assertEquals("[\"HAMMER\",\"HUMMER\",\"RAMMER\",\"RUMMER\"]", response.body());
     }
@@ -98,9 +105,16 @@ class DockerImageIT
     @Test
     void prometheusServesMetrics() throws Exception
     {
-        HttpResponse<String> response = get(combo, "/actuator/prometheus");
+        HttpResponse<String> response = get(combo, MANAGEMENT_PORT, "/actuator/prometheus");
         assertEquals(200, response.statusCode());
         assertTrue(response.body().contains("jvm_memory_used_bytes"), "no JVM metrics in /actuator/prometheus");
+    }
+
+    /** Whatever can reach the API port can't read the metrics. */
+    @Test
+    void prometheusIsNotOnServerPort() throws Exception
+    {
+        assertEquals(404, get(combo, SERVER_PORT, "/actuator/prometheus").statusCode());
     }
 
     @Test
@@ -120,7 +134,7 @@ class DockerImageIT
     @Test
     void readinessIsDownWithoutDictionary() throws Exception
     {
-        HttpResponse<String> response = get(noDictionary, "/actuator/health/readiness");
+        HttpResponse<String> response = get(noDictionary, SERVER_PORT, "/readyz");
         assertEquals(503, response.statusCode());
         assertEquals("{\"status\":\"DOWN\"}", response.body());
     }
@@ -128,7 +142,7 @@ class DockerImageIT
     @Test
     void livenessStaysUpWithoutDictionary() throws Exception
     {
-        HttpResponse<String> response = get(noDictionary, "/actuator/health/liveness");
+        HttpResponse<String> response = get(noDictionary, SERVER_PORT, "/livez");
         assertEquals(200, response.statusCode());
         assertEquals("{\"status\":\"UP\"}", response.body());
     }

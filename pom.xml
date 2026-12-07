@@ -55,7 +55,7 @@
             </exclusions>
         </dependency>
 
-        <!-- Health probes (/actuator/health/liveness and /readiness) and Prometheus metrics (/actuator/prometheus). -->
+        <!-- Health probes (/livez and /readyz) and Prometheus metrics (/actuator/prometheus on the management port, 8081). -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
