@@ -5,6 +5,7 @@ import { createScene } from './scene.js';
 import { createBuildings } from './buildings.js';
 import { parseQuery } from './rules.js';
 import { createCard, createFlights } from './ui.js';
+import { createWeather } from './weather.js';
 
 const body = document.body;
 const status = document.getElementById('status');
@@ -109,9 +110,40 @@ async function start() {
     Object.assign(tip.style, { display: 'block', left: `${x}px`, top: `${y}px` });
   }
 
+  // ---- weather: simulated rain with lightning, and thunder; both off until asked for
+  const rainStats = document.getElementById('rainStats');
+  const count = n => n.toLocaleString('en');
+  const weather = createWeather({
+    ...view, city, buildings, reducedMotion,
+    onStats({ lookups, found, strikes, last }) {
+      const share = lookups ? (100 * found / lookups).toFixed(1) : '0.0';
+      rainStats.textContent = `${count(lookups)} lookups · ${count(found)} found words (${share}%)` +
+        (last ? ` · ${count(strikes)} strikes, last ${last.number} ${last.word} +${last.rest}` : '');
+    },
+  });
+  toggle(document.getElementById('rain'), on => weather.setRain(on));
+  toggle(document.getElementById('thunder'), on => weather.setThunder(on));
+
+  // For poking at from the console, and for the browser tests.
+  window.city = {
+    /** Strikes a building by its number; false if there's no building there. */
+    strike(number) {
+      const index = city.indexOf.get(number);
+      if (index === undefined) return false;
+      weather.strike(index);
+      return true;
+    },
+    skyFlash: () => weather.skyFlash(),
+    /** The page's clock in seconds, which flashes are timed by. */
+    time: () => weather.time(),
+    /** How many lightning flashes have been shown. */
+    flashes: () => weather.flashes(),
+  };
+
   let frames = 0;
   view.onFrame(dt => {
     flights.step(dt);
+    weather.step(dt);
     if (flights.busy()) {
       tip.style.display = 'none';
       tipStale = true;
@@ -129,4 +161,13 @@ async function start() {
     controls.enabled = false;
     setTimeout(() => goTo(OPENING), 1400);
   }
+}
+
+/** A button that's on or off, shown with aria-pressed. */
+function toggle(button, onChange) {
+  button.addEventListener('click', () => {
+    const on = button.getAttribute('aria-pressed') !== 'true';
+    button.setAttribute('aria-pressed', String(on));
+    onChange(on);
+  });
 }

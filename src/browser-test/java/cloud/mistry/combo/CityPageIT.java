@@ -378,4 +378,147 @@ class CityPageIT
         assertTrue(bar.x >= 0 && bar.x + bar.width <= 390 && bar.y >= 0 && bar.y + bar.height <= 844,
                    "#bar is outside the viewport: " + bar.x + "," + bar.y + " " + bar.width + "x" + bar.height);
     }
+
+    // ---- Rain, lightning and thunder ----
+
+    /** WCAG 2.3.1: at most three flashes in any one second. A refused flash doesn't count towards the next. */
+    @Test
+    void flashLimiterAllowsThreeASecond()
+    {
+        assertEquals("[true,true,true,false,true]", module("/city/flashes.js", """
+                (() => {
+                  const limiter = m.createFlashLimiter();
+                  return JSON.stringify([0, 0.1, 0.2, 0.3, 1.01].map(now => limiter.tryFlash(now)));
+                })()"""));
+    }
+
+    @Test
+    void jaggedKeepsItsEnds()
+    {
+        assertEquals("[129,true,true]", module("/city/weather.js", """
+                (async () => {
+                  const THREE = await import('three');
+                  const a = new THREE.Vector3(0, 170, 0), b = new THREE.Vector3(5, 2.5, 5);
+                  const points = m.jagged(a, b, 7, 0.42);
+                  return JSON.stringify([points.length, points[0].equals(a), points.at(-1).equals(b)]);
+                })()"""));
+    }
+
+    /** 400 simulated lookups a second; about 1.7% find words. Software rendering can be slow, so it polls. */
+    @Test
+    void rainCountsLookups()
+    {
+        openCity();
+        page.click("#rain");
+
+        page.waitForFunction("() => parseInt(document.getElementById('rainStats').textContent.replaceAll(',', '')) > 300");
+        String stats = page.textContent("#rainStats");
+        assertTrue(stats.matches("^[\\d,]+ lookups · [\\d,]+ found words \\(\\d+\\.\\d%\\).*"), stats);
+        assertEquals("true", page.getAttribute("#rain", "aria-pressed"));
+    }
+
+    /** CANDLE's building, 314425, holds 9 words. The stats line is read in the same task as the strike. */
+    @Test
+    void strikeNamesTheBuilding()
+    {
+        openCity();
+        page.click("#rain");
+
+        String stats = (String) page.evaluate(
+                "() => { window.city.strike('314425'); return document.getElementById('rainStats').textContent; }");
+        assertTrue(stats.endsWith("last 314425 CANDLE +8"), stats);
+    }
+
+    /**
+     * Strikes buildings and samples the sky's flash level every animation frame, for {@code seconds} of the page's
+     * own clock. Page time, not wall time: software WebGL may draw only a few frames a second, and the page counts
+     * a slow frame as at most 0.1 s.
+     *
+     * @param strikes A JavaScript array of [seconds after the start, number] pairs, in order.
+     * @return The samples, and how many flashes the page showed meanwhile.
+     */
+    private Sampled strikeAndSample(String strikes, double seconds)
+    {
+        Map<?, ?> result = (Map<?, ?>) page.evaluate("async () => {"
+                + "  const strikes = " + strikes + ", start = window.city.time(), flashes = window.city.flashes();"
+                + "  const samples = [];"
+                + "  while (window.city.time() - start < " + seconds + ") {"
+                + "    const t = window.city.time() - start;"
+                + "    while (strikes.length && strikes[0][0] <= t) window.city.strike(strikes.shift()[1]);"
+                + "    samples.push(window.city.skyFlash());"
+                + "    await new Promise(requestAnimationFrame);"
+                + "  }"
+                + "  return {samples, flashes: window.city.flashes() - flashes};"
+                + "}");
+        List<Double> samples = ((List<?>) result.get("samples")).stream().map(s -> ((Number) s).doubleValue()).toList();
+        return new Sampled(samples, ((Number) result.get("flashes")).intValue());
+    }
+
+    private record Sampled(List<Double> skyFlash, int flashes)
+    {
+    }
+
+    @Test
+    void reducedMotionNeverFlashes()
+    {
+        openCity();
+
+        Sampled sampled = strikeAndSample("[[0, '314425']]", 0.6);
+        assertTrue(sampled.skyFlash().size() > 1, "too few frames: " + sampled);
+        assertEquals(0, sampled.skyFlash().stream().mapToDouble(Double::doubleValue).max().orElseThrow(),
+                     "sky flash under reduced motion");
+        assertEquals(0, sampled.flashes(), "flashes under reduced motion");
+    }
+
+    /**
+     * Two strikes 0.1 s apart share the limit: together they flash at least once and at most three times. Each
+     * strike has two to four strokes, so without a shared limit they'd flash four to eight times. The page counts
+     * its flashes; the sky's rises are checked too, though at a few frames a second strokes merge into one rise.
+     */
+    @Test
+    void overlappingStrikesFlashAtMostThreeTimesASecond()
+    {
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.NO_PREFERENCE));
+        openCity();
+
+        Sampled sampled = strikeAndSample("[[0, '314425'], [0.1, '214458']]", 1.0);
+        assertTrue(sampled.flashes() >= 1 && sampled.flashes() <= 3, sampled.flashes() + " flashes in a second");
+        int rises = 0;
+        boolean low = true;
+        for( double level : sampled.skyFlash() )
+        {
+            if( low && level > 0.05 )
+            {
+                rises++;
+                low = false;
+            }
+            else if( level < 0.02 ) low = true;
+        }
+        assertTrue(rises >= 1 && rises <= 3, rises + " rises in a second: " + sampled.skyFlash());
+    }
+
+    /** Once a strike is named the stats line is long; it mustn't run into the hint in the corner. */
+    @Test
+    void rainStatsStayClearOfTheHint()
+    {
+        openCity();
+        page.click("#rain");
+        page.evaluate("() => window.city.strike('314425')");
+
+        BoundingBox stats = page.locator("#rainStats").boundingBox();
+        BoundingBox hint = page.isVisible("#hint") ? page.locator("#hint").boundingBox() : null;
+        assertTrue(hint == null || stats.x + stats.width <= hint.x || hint.y + hint.height <= stats.y
+                   || stats.y + stats.height <= hint.y, "the stats line overlaps the hint");
+    }
+
+    /** Off by default; audio can only start from a click, so the click creates it. */
+    @Test
+    void thunderStartsOffAndToggles()
+    {
+        openCity();
+        assertEquals("false", page.getAttribute("#thunder", "aria-pressed"));
+
+        page.click("#thunder");
+        assertEquals("true", page.getAttribute("#thunder", "aria-pressed"));
+    }
 }
