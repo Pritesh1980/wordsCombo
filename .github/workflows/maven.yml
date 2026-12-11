@@ -148,8 +148,26 @@ jobs:
         path: ~/.m2/repository
         key: maven-docker-${{ hashFiles('pom.xml') }}
         restore-keys: maven-docker-
+    # Chromium for the browser test (CityPageIT), cached per Playwright version, which is in pom.xml.
+    - name: Cache Playwright browsers
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ hashFiles('pom.xml') }}
+    # The browser-tests profile adds Playwright (a 220 MB driver jar), so only this job downloads it.
+    # --with-deps also installs the system libraries Chromium needs on the runner.
+    - name: Install Playwright Chromium
+      run: mvn -B -Pbrowser-tests test-compile exec:java -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.classpathScope=test -Dexec.args="install --with-deps chromium" --file pom.xml
+    # DockerImageIT, and CityPageIT driving the city page at / in headless Chromium (software WebGL).
     - name: Test the image
-      run: mvn -B test-compile failsafe:integration-test failsafe:verify -Dcombo.image=wordscombo:ci --file pom.xml
+      run: mvn -B -Pbrowser-tests test-compile failsafe:integration-test failsafe:verify -Dcombo.image=wordscombo:ci --file pom.xml
+    - name: Upload browser test screenshots
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: city-page-screenshots
+        path: target/city-page-*.png
+        if-no-files-found: ignore
     # A throwaway cluster; the action also installs a matching kubectl and deletes the cluster afterwards.
     - name: Create kind cluster
       uses: helm/kind-action@v1
