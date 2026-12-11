@@ -161,6 +161,9 @@ throwaway, so treat it as a reference, not a base:
 - **Browser test** `CityPageIT` (failsafe, Playwright for Java, headless Chromium):
   - It runs against the Docker image under the same gate as `DockerImageIT` (`-Dcombo.image`), so `mvn verify`
     needs neither Docker nor a browser.
+  - Added while planning: Playwright's driver bundle is 220 MB. So the dependency and the test's source folder
+    live in a `browser-tests` Maven profile, and default builds, the other CI jobs and the Dockerfile never
+    download it.
   - It checks that:
     - the page loads with no console errors and no failed requests;
     - it reports ready with 13,947 buildings (the page exposes this, e.g. a `data-buildings` attribute set after
