@@ -4,9 +4,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -27,5 +29,14 @@ class ComboMissingDictionaryTest
     {
         mvc.perform(get("/combo"))
            .andExpect(status().isServiceUnavailable());
+    }
+
+    /** Like a number lookup returning [], so the page can tell "no dictionary" from "request failed". */
+    @Test
+    void allNumbersIsEmptyWithoutDictionary() throws Exception
+    {
+        mvc.perform(get("/combo/numbers"))
+           .andExpect(status().isOk())
+           .andExpect(content().json("{}", JsonCompareMode.STRICT));
     }
 }

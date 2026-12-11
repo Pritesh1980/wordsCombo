@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 
 @Tag(name = "Words Combo App", description = "Generates word and number combinations following a set pattern.")
@@ -54,6 +55,17 @@ class ComboRestController
     List<String> lookupNumber(@PathVariable("number") String number)
     {
         return myCombo.lookupNumber(number);
+    }
+
+    /**
+     * The whole dictionary in one response, for the city page: 13,947 numbers, about 651 KB of JSON (139 KB
+     * gzipped). Without a dictionary it's {} rather than an error, like a number lookup returning [].
+     */
+    @Operation(summary = "Lists every number that has words, each with its words most common first and their English Wikipedia counts.")
+    @GetMapping("/combo/numbers")
+    Map<String, List<RankedWord>> allNumbers()
+    {
+        return myCombo.allNumbers();
     }
 
     /**

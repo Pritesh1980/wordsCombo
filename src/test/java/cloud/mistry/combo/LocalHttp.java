@@ -24,9 +24,12 @@ final class LocalHttp
     {
     }
 
-    static HttpResponse<String> get(int port, String path) throws IOException, InterruptedException
+    /** @param headers Request headers as name/value pairs, for example "Accept-Encoding", "gzip". */
+    static HttpResponse<String> get(int port, String path, String... headers) throws IOException, InterruptedException
     {
-        URI uri = URI.create("http://127.0.0.1:" + port + path);
-        return HTTP.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString());
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
+        // HttpRequest.Builder.headers() rejects an empty list.
+        if( headers.length > 0 ) request.headers(headers);
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 }

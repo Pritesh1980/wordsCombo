@@ -9,6 +9,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -54,6 +55,19 @@ class ComboRestControllerTest
            .andExpect(status().isOk())
            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
            .andExpect(content().json("[\"HAMMER\",\"HUMMER\",\"RAMMER\",\"RUMMER\"]", JsonCompareMode.STRICT));
+    }
+
+    /** Every number with words, each word with its count, most common first. The page draws its city from this. */
+    @Test
+    void allNumbersListsRankedWordsWithCounts() throws Exception
+    {
+        mvc.perform(get("/combo/numbers"))
+           .andExpect(status().isOk())
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+           .andExpect(jsonPath("$", aMapWithSize(13947)))
+           .andExpect(jsonPath("$['813358'][0].word").value("HAMMER"))
+           .andExpect(jsonPath("$['813358'][0].count").value(30839))
+           .andExpect(jsonPath("$['813358'][3].word").value("RUMMER"));
     }
 
     @Test
