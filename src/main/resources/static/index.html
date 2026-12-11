@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>wordsCombo: the city</title>
+<!-- No icon; this stops browsers asking for /favicon.ico, which would be a 404. -->
+<link rel="icon" href="data:,">
 <style>
   /* Warm is words, cool is numbers, everywhere on the page. */
   :root { --warm: #ffb15c; --cool: #a9c2ff; --ink: #d9dde6; --dim: #6c7690; --line: #2a3245; --panel: #0b0f18; }
@@ -42,7 +44,7 @@
     #card li, #card .miss { font-size: 17px; }
     #bar { left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
            bottom: max(12px, env(safe-area-inset-bottom)); flex-wrap: wrap; }
-    #q { width: 140px; font-size: 16px; }
+    #q { width: 150px; font-size: 16px; letter-spacing: 1px; }
     #rainStats { min-width: 0; flex-basis: 100%; }
     #hint { display: none; }
   }

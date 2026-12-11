@@ -5,6 +5,7 @@ import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.ReducedMotion;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -15,6 +16,10 @@ import org.junit.jupiter.api.extension.AfterTestExecutionCallback;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.testcontainers.containers.GenericContainer;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -158,6 +163,14 @@ class CityPageIT
         return open(baseUrl).evaluate("async () => { const m = await import('" + path + "'); return " + expression + "; }");
     }
 
+    /** Opens the page and waits until it has drawn the whole city. */
+    private Page openCity()
+    {
+        open(baseUrl);
+        page.waitForSelector("body[data-state='ready'][data-buildings]");
+        return page;
+    }
+
     // ---- rules.js: the page's word and number rules ----
 
     @Test
@@ -191,5 +204,92 @@ class CityPageIT
         assertEquals("{\"x\":-250,\"z\":-488}", module("/city/rules.js", "JSON.stringify(m.positionOf('012250'))"));
         assertEquals("{\"x\":-500,\"z\":-500}", module("/city/rules.js", "JSON.stringify(m.positionOf('000000'))"));
         assertEquals("{\"x\":499,\"z\":499}", module("/city/rules.js", "JSON.stringify(m.positionOf('999999'))"));
+    }
+
+    // ---- The city: data.js, and the page drawing it ----
+
+    /** Common words glow, words the frequency list doesn't have are barely lit (14). */
+    @Test
+    void brightnessUsesALogScale()
+    {
+        assertEquals("[14,20,53,185,255]",
+                     module("/city/data.js", "JSON.stringify([0, 1, 45, 30839, 3511037].map(m.brightness))"));
+    }
+
+    @Test
+    void parseCityKeepsOrderAndStrings()
+    {
+        assertEquals("{\"numbers\":[\"012250\",\"813358\"],\"index\":0,\"words\":[[\"TALBOT\"],[\"HAMMER\"]]}",
+                     module("/city/data.js", """
+                             (() => {
+                               const city = m.parseCity({"813358": [{word: "HAMMER", count: 30839}],
+                                                         "012250": [{word: "TALBOT", count: 5}]});
+                               return JSON.stringify({numbers: city.numbers, index: city.indexOf.get("012250"),
+                                                      words: city.words});
+                             })()"""));
+    }
+
+    @Test
+    void pageRendersTheCity()
+    {
+        openCity();
+
+        assertEquals("13947", page.getAttribute("body", "data-buildings"));
+        assertEquals(true, page.evaluate("() => !!document.querySelector('canvas').getContext('webgl2')"));
+    }
+
+    /** With reduced motion the page cuts straight to a close-up, which has lit windows and roofs. */
+    @Test
+    void canvasIsNotBlank() throws IOException
+    {
+        openCity();
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(page.locator("canvas").screenshot()));
+
+        long lit = 0;
+        for( int y = 0; y < image.getHeight(); y++ )
+        {
+            for( int x = 0; x < image.getWidth(); x++ )
+            {
+                int rgb = image.getRGB(x, y);
+                if( Math.max(rgb >> 16 & 0xff, Math.max(rgb >> 8 & 0xff, rgb & 0xff)) >= 60 ) lit++;
+            }
+        }
+        double share = (double) lit / ((long) image.getWidth() * image.getHeight());
+        assertTrue(share >= 0.02, "only " + share * 100 + "% of the canvas is lit");
+    }
+
+    /** A network error or a 500 says so, rather than leaving a blank or half-built page. */
+    @Test
+    void failedDataRequestShowsAnError()
+    {
+        expectErrors();
+        page.route("**/combo/numbers", Route::abort);
+        assertShowsLoadError();
+
+        newContext();
+        page.route("**/combo/numbers", route -> route.fulfill(new Route.FulfillOptions().setStatus(500)));
+        assertShowsLoadError();
+    }
+
+    private void assertShowsLoadError()
+    {
+        open(baseUrl);
+        page.waitForSelector("body[data-state='error']");
+        String status = page.textContent("#status");
+        assertTrue(status.startsWith("Couldn't load the city"), status);
+    }
+
+    /** The app starts without a dictionary and GET /combo/numbers is {}: an empty city, with a reason. */
+    @Test
+    void noDictionaryShowsAMessage()
+    {
+        assumeTrue(!ComboImage.IMAGE.isBlank(), "needs -Dcombo.image to start a second container");
+        try( GenericContainer<?> empty = ComboImage.container("city-no-dictionary").withEnv("COMBO_DICTIONARY", "/nonexistent") )
+        {
+            empty.start();
+            open("http://" + empty.getHost() + ":" + empty.getMappedPort(ComboImage.SERVER_PORT));
+            page.waitForSelector("body[data-state='no-dictionary']");
+            assertEquals("The server has no dictionary loaded, so the city is empty.", page.textContent("#status"));
+        }
     }
 }
