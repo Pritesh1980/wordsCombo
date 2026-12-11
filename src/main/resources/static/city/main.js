@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { loadCity } from './data.js';
 import { createScene } from './scene.js';
 import { createBuildings } from './buildings.js';
-import { positionOf } from './rules.js';
+import { parseQuery } from './rules.js';
+import { createCard, createFlights } from './ui.js';
 
 const body = document.body;
 const status = document.getElementById('status');
@@ -12,6 +13,8 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The opening flight lands on MANNER's tower. */
 const OPENING = '314458';
+/** A press that moves further than this is a drag (pan or turn), not a click on a building. */
+const CLICK_SLOP = 8;
 
 start();
 
@@ -35,55 +38,95 @@ async function start() {
   view.scene.add(buildings.mesh);
   body.dataset.state = 'ready';
 
-  // ---- camera flights: 2.6 s, eased, with the height moving on a log scale so the drop feels even
-  const { camera, controls } = view;
-  let flight = null;
+  const { camera, controls, renderer } = view;
+  const card = createCard(document.getElementById('card'));
+  const flights = createFlights(camera, controls, { reducedMotion });
 
-  function flyTo(position, target) {
-    if (reducedMotion) {
-      camera.position.copy(position);
-      controls.target.copy(target);
-      camera.lookAt(target);
-      controls.enabled = true;
+  /** Shows a number on the card and highlights its building; null clears both. */
+  function select(number) {
+    const index = number === null ? undefined : city.indexOf.get(number);
+    buildings.select(index ?? -1);
+    if (number === null) card.clear();
+    else card.show(number, index === undefined ? null : city.words[index]);
+  }
+
+  function goTo(number) {
+    const index = city.indexOf.get(number);
+    select(number);
+    flights.viewNumber(number, index === undefined ? 0 : buildings.heightOf(index));
+  }
+
+  // ---- search: a 6-letter word or a 6-digit number; anything else is selected for retyping
+  const q = document.getElementById('q');
+  q.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    const number = parseQuery(q.value);
+    if (number === null) {
+      q.select();
       return;
     }
-    flight = { t: 0, fromPosition: camera.position.clone(), fromTarget: controls.target.clone(), position, target };
-    controls.enabled = false;
+    goTo(number);
+    if (matchMedia('(pointer: coarse)').matches) q.blur();   // put the phone keyboard away to see the city
+  });
+
+  // ---- pointing: a click or tap picks a building; a mouse also gets a tooltip
+  const ray = new THREE.Raycaster(), pointer = new THREE.Vector2(), tip = document.getElementById('tip');
+  const canvas = renderer.domElement;
+  // The mouse's last position, and whether the tooltip needs working out again (the mouse or the camera moved).
+  let pressedAt = null, mouse = null, tipStale = false;
+
+  function pick(clientX, clientY) {
+    pointer.set(clientX / innerWidth * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+    ray.setFromCamera(pointer, camera);
+    const hit = ray.intersectObject(buildings.mesh)[0];
+    return hit ? hit.instanceId : null;
   }
 
-  function stepFlight(dt) {
-    if (!flight) return;
-    flight.t = Math.min(1, flight.t + dt / 2.6);
-    const e = flight.t * flight.t * (3 - 2 * flight.t);
-    const p = flight.fromPosition.clone().lerp(flight.position, e);
-    p.y = Math.exp(THREE.MathUtils.lerp(Math.log(flight.fromPosition.y), Math.log(flight.position.y), Math.pow(e, 0.7)));
-    camera.position.copy(p);
-    controls.target.copy(flight.fromTarget.clone().lerp(flight.target, e));
-    camera.lookAt(controls.target);
-    if (flight.t >= 1) {
-      flight = null;
-      controls.enabled = true;
+  canvas.addEventListener('pointerdown', event => { pressedAt = { x: event.clientX, y: event.clientY }; });
+  canvas.addEventListener('pointerup', event => {
+    if (!pressedAt || Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > CLICK_SLOP) return;
+    const index = pick(event.clientX, event.clientY);
+    select(index === null ? null : city.numbers[index]);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (event.pointerType === 'touch') return;   // no hover on a phone; a tap selects
+    mouse = { x: event.clientX, y: event.clientY };
+    tipStale = true;
+  });
+  canvas.addEventListener('pointerleave', () => { mouse = null; tip.style.display = 'none'; });
+  controls.addEventListener('change', () => { tipStale = true; });
+
+  function showTip({ x, y }) {
+    const index = pick(x, y);
+    if (index === null) {
+      tip.style.display = 'none';
+      return;
     }
-  }
-
-  /** A close-up from the street, a little to one side, looking at the building's middle. */
-  function viewNumber(number) {
-    const index = city.indexOf.get(number), { x, z } = positionOf(number);
-    const height = index === undefined ? 0 : buildings.heightOf(index);
-    flyTo(new THREE.Vector3(x + 2.4, Math.max(1.4, height * 0.9), z + 4.2), new THREE.Vector3(x, height * 0.55, z));
+    const words = city.words[index];
+    const number = Object.assign(document.createElement('b'), { textContent: city.numbers[index] });
+    const word = Object.assign(document.createElement('span'), { textContent: words[0] });
+    tip.replaceChildren(number, ' ', word, words.length > 1 ? ` +${words.length - 1}` : '');
+    Object.assign(tip.style, { display: 'block', left: `${x}px`, top: `${y}px` });
   }
 
   let frames = 0;
   view.onFrame(dt => {
-    stepFlight(dt);
+    flights.step(dt);
+    if (flights.busy()) {
+      tip.style.display = 'none';
+      tipStale = true;
+    } else if (tipStale && mouse) {
+      showTip(mouse);
+      tipStale = false;
+    }
     // Tests wait for this: it's set once a frame with the buildings has been drawn.
     if (++frames === 2) body.dataset.buildings = String(city.numbers.length);
   });
 
   // Open on the whole city from above, then drop to a tower. With reduced motion, cut straight there.
-  if (reducedMotion) viewNumber(OPENING);
+  if (reducedMotion) goTo(OPENING);
   else {
     controls.enabled = false;
-    setTimeout(() => viewNumber(OPENING), 1400);
+    setTimeout(() => goTo(OPENING), 1400);
   }
 }

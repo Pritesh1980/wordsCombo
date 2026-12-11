@@ -6,6 +6,7 @@ import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Route;
+import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.ReducedMotion;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -291,5 +293,89 @@ class CityPageIT
             page.waitForSelector("body[data-state='no-dictionary']");
             assertEquals("The server has no dictionary loaded, so the city is empty.", page.textContent("#status"));
         }
+    }
+
+    // ---- Search, the card and the phone layout ----
+
+    private void search(String text)
+    {
+        page.fill("#q", text);
+        page.press("#q", "Enter");
+    }
+
+    /** The card's storeys, top first, without the "street level" label. */
+    private String storeys()
+    {
+        return (String) page.evaluate(
+                "() => JSON.stringify([...document.querySelectorAll('#card li')].map(li => li.firstChild.textContent.trim()))");
+    }
+
+    @Test
+    void searchingAWordShowsItsNumberAndStoreys()
+    {
+        openCity();
+        search("HAMMER");
+
+        assertEquals("813358", page.textContent("#card .num"));
+        assertEquals("[\"RUMMER\",\"RAMMER\",\"HUMMER\",\"HAMMER\"]", storeys());
+        assertTrue(page.textContent("#card li:last-child").contains("street level, most common"));
+    }
+
+    /** TABLET is 012250: the leading zero is part of the number, on the card as everywhere. */
+    @Test
+    void leadingZeroSurvives()
+    {
+        openCity();
+        search("TABLET");
+
+        assertEquals("012250", page.textContent("#card .num"));
+        assertEquals("[\"TUBLET\",\"TALLET\",\"TABLET\",\"TALBOT\"]", storeys());
+    }
+
+    @Test
+    void numberWithoutWordsIsAnEmptyLot()
+    {
+        openCity();
+        search("000000");
+
+        assertEquals("000000", page.textContent("#card .num"));
+        assertTrue(page.textContent("#card").contains("an empty lot"));
+    }
+
+    /** Nothing to fly to: the card keeps what it showed, and nothing errors (checked after each test). */
+    @Test
+    void junkSearchDoesNothing()
+    {
+        openCity();
+        search("HAMMER");
+        search("HAMM3R");
+
+        assertEquals("813358", page.textContent("#card .num"));
+    }
+
+    /** A mouse gets a tooltip, which goes when the camera leaves rather than naming a building no longer there. */
+    @Test
+    void tooltipDoesNotOutstayTheCamera()
+    {
+        openCity();
+        page.mouse().move(640, 400);   // the opening close-up has MANNER's tower in the middle
+        page.waitForSelector("#tip:has-text('314458 MANNER')");
+
+        search("000000");
+        page.waitForFunction("() => getComputedStyle(document.getElementById('tip')).display === 'none'"
+                             + " || !document.getElementById('tip').textContent.startsWith('314458')");
+    }
+
+    @Test
+    void phoneLayoutLoadsCleanly()
+    {
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.REDUCE)
+                           .setViewportSize(390, 844).setIsMobile(true).setHasTouch(true));
+        openCity();
+
+        assertFalse(page.isVisible("#hint"));
+        BoundingBox bar = page.locator("#bar").boundingBox();
+        assertTrue(bar.x >= 0 && bar.x + bar.width <= 390 && bar.y >= 0 && bar.y + bar.height <= 844,
+                   "#bar is outside the viewport: " + bar.x + "," + bar.y + " " + bar.width + "x" + bar.height);
     }
 }
