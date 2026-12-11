@@ -21,7 +21,8 @@ Endpoints (JSON) on port 8080:
 - `GET /combo/numbers`: every number that has words, each with its words in the same order and their English
   Wikipedia counts (0 when the frequency list doesn't have the word), e.g.
   `{"813358":[{"word":"HAMMER","count":30839},{"word":"HUMMER","count":1094},...],...}`. 13,947 numbers, about
-  651 KB, or 139 KB gzipped. Without a dictionary it's `{}`. The city page loads it.
+  651 KB, or 139 KB gzipped. Without a dictionary it's `{}`. The city page loads it. It has a weak `ETag` and
+  `Cache-Control: no-cache`, so a browser keeps its copy and gets a 304 while the list is unchanged.
 
 Actuator has its own management port, 8081, so whatever can reach the API (such as `combo-service`) can't
 read it: `/actuator/**` is 404 on 8080. Only health and prometheus are exposed (plus the `/actuator` index):
@@ -36,8 +37,9 @@ Other errors, such as an unknown path (404), still use Spring Boot's default err
 Configuration:
 - `combo.dictionary`: word list to load (default `/usr/share/dict/words`), e.g. `--combo.dictionary=words`
 - `management.server.port`: Actuator's port (default `8081`)
-- `server.compression.enabled=true` (in `application.properties`): responses are gzipped for clients that ask, which
-  matters for `GET /combo/numbers`
+- `server.compression.enabled=true` (in `application.properties`): responses of 2 KB or more are gzipped for clients
+  that ask, which matters for `GET /combo/numbers`. Lookups are smaller, so they're unchanged. The management port
+  gets the same setting, so `/actuator/prometheus` is gzipped for scrapers that ask
 
 Word frequency: `src/main/resources/word-frequency.txt` (in the jar) counts how often each 6-letter word in `words`
 appears in English Wikipedia. It comes from `enwiki-2023-04-13.txt` in

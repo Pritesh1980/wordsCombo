@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -24,10 +25,16 @@ import java.util.Map;
 class ComboRestController
 {
     private final Combo myCombo;
+    /**
+     * Identifies GET /combo/numbers's content, which is fixed once the dictionary has loaded. Weak, because the
+     * bytes differ with and without gzip.
+     */
+    private final String allNumbersETag;
 
     ComboRestController(Combo combo)
     {
         this.myCombo = combo;
+        this.allNumbersETag = "W/\"" + Integer.toHexString(combo.allNumbers().hashCode()) + "\"";
     }
 
     /**
@@ -60,12 +67,13 @@ class ComboRestController
     /**
      * The whole dictionary in one response, for the city page: 13,947 numbers, about 651 KB of JSON (139 KB
      * gzipped). Without a dictionary it's {} rather than an error, like a number lookup returning [].
+     * A browser keeps its copy and checks it with the ETag; an unchanged list is a 304 that's never serialised.
      */
     @Operation(summary = "Lists every number that has words, each with its words most common first and their English Wikipedia counts.")
     @GetMapping("/combo/numbers")
-    Map<String, List<RankedWord>> allNumbers()
+    ResponseEntity<Map<String, List<RankedWord>>> allNumbers()
     {
-        return myCombo.allNumbers();
+        return ResponseEntity.ok().eTag(allNumbersETag).cacheControl(CacheControl.noCache()).body(myCombo.allNumbers());
     }
 
     /**

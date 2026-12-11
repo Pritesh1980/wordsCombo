@@ -27,6 +27,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -281,6 +282,25 @@ class CityPageIT
         page.waitForSelector("body[data-state='error']");
         String status = page.textContent("#status");
         assertTrue(status.startsWith("Couldn't load the city"), status);
+        assertFalse(page.isVisible("#bar"), "controls shown with no city to use them on");
+        assertFalse(page.isVisible("#hint"), "hint shown with no city to use it on");
+    }
+
+    /** The controls come with the city: before it's drawn they'd do nothing. */
+    @Test
+    void controlsWaitForTheCity()
+    {
+        AtomicReference<Route> held = new AtomicReference<>();
+        page.route("**/combo/numbers", held::set);
+        open(baseUrl);
+        page.waitForCondition(() -> held.get() != null);
+        assertFalse(page.isVisible("#bar"), "controls shown while loading");
+        assertFalse(page.isVisible("#hint"), "hint shown while loading");
+
+        held.get().resume();
+        openCity();
+        assertTrue(page.isVisible("#bar"));
+        assertTrue(page.isVisible("#hint"));
     }
 
     /** The app starts without a dictionary and GET /combo/numbers is {}: an empty city, with a reason. */
@@ -342,6 +362,63 @@ class CityPageIT
 
         assertEquals("000000", page.textContent("#card .num"));
         assertTrue(page.textContent("#card").contains("an empty lot"));
+    }
+
+    /** A pasted word can bring spaces with it, which the search trims rather than counting against six letters. */
+    @Test
+    void pastedSearchIsTrimmed()
+    {
+        openCity();
+        page.focus("#q");
+        page.keyboard().insertText(" hammer ");
+        page.press("#q", "Enter");
+
+        assertEquals("813358", page.textContent("#card .num"));
+    }
+
+    /** The page waits 1.4 s before flying in; whatever the visitor picks first is where they wanted to go. */
+    @Test
+    void firstChoiceBeatsTheOpeningFlight()
+    {
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.NO_PREFERENCE));
+        open(baseUrl);
+        page.waitForSelector("body[data-state='ready']");
+        search("HAMMER");
+        page.waitForTimeout(2500);
+        assertEquals("813358", page.textContent("#card .num"), "a search");
+
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.NO_PREFERENCE));
+        open(baseUrl);
+        page.waitForSelector("body[data-state='ready']");
+        page.mouse().click(640, 360);   // whatever is at the middle of the city, or nothing
+        String picked = page.isVisible("#card .num") ? page.textContent("#card .num") : "";
+        page.waitForTimeout(2500);
+        assertEquals(picked, page.isVisible("#card .num") ? page.textContent("#card .num") : "", "a click");
+    }
+
+    /**
+     * From the street the fog hides the far city completely, so the pointer can't find buildings there either:
+     * hovering or clicking what looks like empty sky names nothing.
+     */
+    @Test
+    void pointerFindsNothingHiddenByFog()
+    {
+        openCity();   // reduced motion: a cut to the close-up of 314458 (x -42, z -186)
+        String furthest = (String) page.evaluate("""
+                () => {
+                  let furthest = { distance: 0, number: null };
+                  for (let y = 0; y <= innerHeight / 2; y += 25) {
+                    for (let x = 0; x <= innerWidth; x += 80) {
+                      const number = window.city.pick(x, y);
+                      if (number === null) continue;
+                      const distance = Math.hypot(+number.slice(3) - 500 + 42, +number.slice(0, 3) - 500 + 186);
+                      if (distance > furthest.distance) furthest = { distance: Math.round(distance), number };
+                    }
+                  }
+                  return JSON.stringify(furthest);
+                }""");
+        int distance = Integer.parseInt(furthest.replaceAll(".*\"distance\":(\\d+).*", "$1"));
+        assertTrue(distance < 160, "picked a building hidden by fog: " + furthest);
     }
 
     /** Nothing to fly to: the card keeps what it showed, and nothing errors (checked after each test). */
@@ -420,6 +497,42 @@ class CityPageIT
     }
 
     /** CANDLE's building, 314425, holds 9 words. The stats line is read in the same task as the strike. */
+    @Test
+    void strikeCountReadsNaturally()
+    {
+        openCity();
+        String once = (String) page.evaluate(
+                "() => { window.city.strike('314425'); return document.getElementById('rainStats').textContent; }");
+        assertTrue(once.endsWith(" · 1 strike, last 314425 CANDLE +8"), once);
+
+        String twice = (String) page.evaluate(
+                "() => { window.city.strike('314425'); return document.getElementById('rainStats').textContent; }");
+        assertTrue(twice.endsWith(" · 2 strikes, last 314425 CANDLE +8"), twice);
+    }
+
+    /** With no rain and nothing glowing, a frame sends nothing new to the GPU: an idle city costs little. */
+    @Test
+    void idleCityUploadsNothing()
+    {
+        page.addInitScript("""
+                window.uploads = 0;
+                for (const name of ['bufferData', 'bufferSubData']) {
+                  const original = WebGL2RenderingContext.prototype[name];
+                  WebGL2RenderingContext.prototype[name] = function (...args) { window.uploads++; return original.apply(this, args); };
+                }
+                """);
+        openCity();
+        Object uploads = page.evaluate("""
+                async () => {
+                  const frame = () => new Promise(requestAnimationFrame);
+                  for (let i = 0; i < 3; i++) await frame();
+                  const before = window.uploads;
+                  for (let i = 0; i < 5; i++) await frame();
+                  return window.uploads - before;
+                }""");
+        assertEquals(0, ((Number) uploads).intValue(), "buffer uploads in 5 idle frames");
+    }
+
     @Test
     void strikeNamesTheBuilding()
     {

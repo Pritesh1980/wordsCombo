@@ -33,6 +33,27 @@ class CompressionTest
         assertEquals(Optional.of("gzip"), response.headers().firstValue("Content-Encoding"));
     }
 
+    /** Tomcat only compresses responses of 2 KB or more, so lookups go out exactly as before. */
+    @Test
+    void lookupsAreNotGzipped() throws Exception
+    {
+        HttpResponse<String> response = get(port, "/combo/words/HAMMER", "Accept-Encoding", "gzip");
+
+        assertEquals(200, response.statusCode());
+        assertEquals(Optional.empty(), response.headers().firstValue("Content-Encoding"));
+    }
+
+    /** A browser checking its gzipped copy gets a 304: the ETag survives compression. */
+    @Test
+    void gzippedAllNumbersRevalidates() throws Exception
+    {
+        String etag = get(port, "/combo/numbers", "Accept-Encoding", "gzip").headers().firstValue("ETag").orElseThrow();
+
+        HttpResponse<String> again = get(port, "/combo/numbers", "Accept-Encoding", "gzip", "If-None-Match", etag);
+
+        assertEquals(304, again.statusCode());
+    }
+
     @Test
     void notGzippedUnlessAsked() throws Exception
     {

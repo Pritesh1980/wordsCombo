@@ -77,6 +77,8 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
   const strikes = [], pendingStrikes = [], pendingHits = [];
   let raining = false, owed = 0, nextDrop = 0, now = 0, flashLevel = 0, flashes = 0;
   let audio = null, thunderOn = false;
+  /** Whether a hit or a strike still lights a building, so its glow needs fading and sending to the GPU. */
+  let glowing = false;
   /** Thunder playing or still on its way, so turning thunder off can silence it. */
   const sounding = new Set();
 
@@ -205,7 +207,10 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
             pulse.started = limiter.tryFlash(now) ? now : false;
             if (pulse.started !== false) {
               flashes++;
-              if (pulse === st.pulses[0]) buildings.flash[st.index] = 2.5;   // the struck building blazes
+              if (pulse === st.pulses[0]) {   // the struck building blazes
+                buildings.flash[st.index] = 2.5;
+                glowing = true;
+              }
             }
           }
           if (pulse.started !== null && pulse.started !== false) {
@@ -295,23 +300,34 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
       while (pendingStrikes.length && pendingStrikes[0][0] <= now) strike(pendingStrikes.shift()[1]);
       stepStrikes();
 
+      // Drops go to the GPU only while some are falling or splashing (including the frame the last one ends).
+      let falling = false;
       for (let k = 0; k < POOL; k++) {
         if (dropAge[k] >= 0) {
+          falling = true;
           dropAge[k] += dt;
           if (dropAge[k] > FALL + SPLASH) dropAge[k] = -1;
         }
       }
-      for (const name of ['position', 'aAge', 'aTop', 'aHit']) drops.attributes[name].needsUpdate = true;
+      if (falling) for (const name of ['position', 'aAge', 'aTop', 'aHit']) drops.attributes[name].needsUpdate = true;
       dropMaterial.uniforms.uScale.value =
           innerHeight * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
 
-      // A hit flares its building warm, then it fades.
-      while (pendingHits.length && pendingHits[0][0] <= now) buildings.flash[pendingHits.shift()[1]] = 1;
-      const decay = Math.exp(-dt * 2.2);
-      for (let i = 0; i < buildings.flash.length; i++) {
-        buildings.flash[i] = buildings.flash[i] > 0.002 ? buildings.flash[i] * decay : 0;
+      // A hit flares its building warm, then it fades. Nothing to do while no building glows.
+      while (pendingHits.length && pendingHits[0][0] <= now) {
+        buildings.flash[pendingHits.shift()[1]] = 1;
+        glowing = true;
       }
-      buildings.flashChanged();
+      if (glowing) {
+        glowing = false;
+        const decay = Math.exp(-dt * 2.2);
+        for (let i = 0; i < buildings.flash.length; i++) {
+          if (buildings.flash[i] === 0) continue;
+          buildings.flash[i] = buildings.flash[i] > 0.002 ? buildings.flash[i] * decay : 0;
+          if (buildings.flash[i] > 0) glowing = true;
+        }
+        buildings.flashChanged();   // also on the frame the last glow goes out
+      }
     },
     /** How strongly lightning lights the sky and the city right now: 0 at rest, and always 0 with reduced motion. */
     skyFlash: () => flashLevel,

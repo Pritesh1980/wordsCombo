@@ -24,6 +24,8 @@
   #status { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 80vw;
             color: var(--dim); text-align: center; }
   body[data-state="ready"] #status { display: none; }
+  /* The controls come with the city: while it loads, or if it can't, they'd do nothing. */
+  body:not([data-state="ready"]) :is(#bar, #hint) { display: none; }
   #bar { position: fixed; left: 28px; bottom: 22px; display: flex; gap: 10px; align-items: center; }
   #q { background: var(--panel); border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: 15px;
        padding: 8px 10px; width: 210px; text-transform: uppercase; letter-spacing: 2px; }
@@ -57,7 +59,7 @@
 <div id="card" aria-live="polite"></div>
 <div id="status" role="status">Loading the dictionary…</div>
 <div id="bar">
-  <input id="q" maxlength="6" placeholder="word or number" aria-label="Find a word or a number"
+  <input id="q" placeholder="word or number" aria-label="Find a word or a number"
          autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
   <button id="rain" type="button" aria-pressed="false">rain: simulated k6</button>
   <button id="thunder" type="button" aria-pressed="false">thunder</button>

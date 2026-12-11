@@ -148,12 +148,19 @@ jobs:
         path: ~/.m2/repository
         key: maven-docker-${{ hashFiles('pom.xml') }}
         restore-keys: maven-docker-
-    # Chromium for the browser test (CityPageIT), cached per Playwright version, which is in pom.xml.
+    # Chromium for the browser test (CityPageIT), cached per Playwright version (playwright.version in pom.xml):
+    # each Playwright release pins its own Chromium build, and other pom changes don't need a new one.
+    - name: Find the Playwright version
+      id: playwright
+      run: |
+        version=$(sed -n 's:.*<playwright.version>\(.*\)</playwright.version>.*:\1:p' pom.xml)
+        test -n "$version"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
     - name: Cache Playwright browsers
       uses: actions/cache@v6
       with:
         path: ~/.cache/ms-playwright
-        key: playwright-${{ hashFiles('pom.xml') }}
+        key: playwright-${{ steps.playwright.outputs.version }}
     # The browser-tests profile adds Playwright (a 220 MB driver jar), so only this job downloads it.
     # --with-deps also installs the system libraries Chromium needs on the runner.
     - name: Install Playwright Chromium

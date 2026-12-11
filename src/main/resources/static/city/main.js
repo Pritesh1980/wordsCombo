@@ -64,6 +64,15 @@ async function start() {
   const card = createCard(document.getElementById('card'));
   const flights = createFlights(camera, controls, { reducedMotion });
 
+  // The opening flight waits 1.4 s. If the visitor searches or picks a building first, their choice wins.
+  let opening = null;
+  function skipOpening() {
+    if (opening === null) return;
+    clearTimeout(opening);
+    opening = null;
+    controls.enabled = true;   // a search's flight turns them off again until it lands
+  }
+
   /** Shows a number on the card and highlights its building; null clears both. */
   function select(number) {
     const index = number === null ? undefined : city.indexOf.get(number);
@@ -87,6 +96,7 @@ async function start() {
       q.select();
       return;
     }
+    skipOpening();
     goTo(number);
     if (matchMedia('(pointer: coarse)').matches) q.blur();   // put the phone keyboard away to see the city
   });
@@ -102,6 +112,8 @@ async function start() {
   function pick(clientX, clientY) {
     pointer.set(clientX / innerWidth * 2 - 1, -(clientY / innerHeight) * 2 + 1);
     ray.setFromCamera(pointer, camera);
+    // Past this the fog lets through under 0.2% of a building's light, so there's nothing there to point at.
+    ray.far = 2.5 / view.uniforms.uFogDensity.value;
     const hit = ray.intersectObject(buildings.mesh)[0];
     return hit ? hit.instanceId : null;
   }
@@ -117,6 +129,7 @@ async function start() {
                 && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= CLICK_SLOP;
     press = null;
     if (!tap) return;
+    skipOpening();
     const index = pick(event.clientX, event.clientY);
     select(index === null ? null : city.numbers[index]);
   });
@@ -153,7 +166,7 @@ async function start() {
     onStats({ lookups, found, strikes, last }) {
       const share = lookups ? (100 * found / lookups).toFixed(1) : '0.0';
       rainStats.textContent = `${count(lookups)} lookups · ${count(found)} found words (${share}%)` +
-        (last ? ` · ${count(strikes)} strikes, last ${last.number} ${last.word} +${last.rest}` : '');
+        (last ? ` · ${count(strikes)} ${strikes === 1 ? 'strike' : 'strikes'}, last ${last.number} ${last.word} +${last.rest}` : '');
     },
   });
   toggle(document.getElementById('rain'), on => weather.setRain(on));
@@ -167,6 +180,11 @@ async function start() {
       if (index === undefined) return false;
       weather.strike(index);
       return true;
+    },
+    /** The number of the building at a point on the screen, as a click there would pick it; null for none. */
+    pick(x, y) {
+      const index = pick(x, y);
+      return index === null ? null : city.numbers[index];
     },
     skyFlash: () => weather.skyFlash(),
     /** The page's clock in seconds, which flashes are timed by. */
@@ -194,7 +212,10 @@ async function start() {
   if (reducedMotion) goTo(OPENING);
   else {
     controls.enabled = false;
-    setTimeout(() => goTo(OPENING), 1400);
+    opening = setTimeout(() => {
+      opening = null;
+      goTo(OPENING);
+    }, 1400);
   }
 }
 
