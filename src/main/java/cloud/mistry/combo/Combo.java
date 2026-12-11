@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -19,6 +20,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -39,11 +42,11 @@ public class Combo
     private static final Pattern FREQUENCY_LINE = Pattern.compile("([A-Za-z]{6}) ([0-9]{1,18})");
 
     /**
-     * Every dictionary word, grouped by its number, most common first: "813358" -> [HAMMER, HUMMER, RAMMER, RUMMER].
-     * Built once from the same letter-to-digit rule as {@link #lookupWord}, so a number lookup is a
-     * single map read and the two directions can't disagree.
+     * Every dictionary word with its count, grouped by its number in ascending order, most common first:
+     * "813358" -> [HAMMER 30839, HUMMER 1094, RAMMER 209, RUMMER 45]. Built once from the same letter-to-digit
+     * rule as {@link #lookupWord}, so a number lookup is a single map read and the two directions can't disagree.
      */
-    private final Map<String, List<String>> wordsByNumber;
+    private final SortedMap<String, List<RankedWord>> wordsByNumber;
 
     /**
      * Creates a Combo that loads its words from the given dictionary file (one word per line), and ranks
@@ -119,9 +122,20 @@ public class Combo
             throw new IllegalArgumentException("Number must be exactly 6 digits");
         }
 
-        List<String> words = wordsByNumber.getOrDefault(nums, List.of());
+        List<String> words = wordsByNumber.getOrDefault(nums, List.of()).stream().map(RankedWord::word).toList();
         logger.debug("{} returned {} results: {}", nums, words.size(), words);
         return words;
+    }
+
+
+    /**
+     * @return Every number that has words, in ascending order, each with its words in {@link #lookupNumber}
+     *         order and their English Wikipedia counts (0 for words the frequency list doesn't have). Empty
+     *         without a dictionary. It can't be modified.
+     */
+    public SortedMap<String, List<RankedWord>> allNumbers()
+    {
+        return wordsByNumber;
     }
 
 
@@ -174,7 +188,7 @@ public class Combo
         return counts;
     }
 
-    private static Map<String, List<String>> loadWordsByNumber(Path dictionary, Map<String, Long> wordFrequency)
+    private static SortedMap<String, List<RankedWord>> loadWordsByNumber(Path dictionary, Map<String, Long> wordFrequency)
     {
         // Only exact 6-letter words. Cutting longer words down to 6 letters fills the index with
         // fragments such as ARCOGR (from ARCOGRAPH), which then come back as "words".
@@ -190,20 +204,24 @@ public class Combo
         catch( IOException | UncheckedIOException e )
         {
             logger.error("Unable to read words file [{}]: {}", dictionary, e.getMessage());
-            return Map.of();
+            return Collections.emptySortedMap();
         }
 
         // Most common first. Equal counts, and words the list doesn't have (count 0), go in alphabetical order.
-        Comparator<String> mostCommonFirst = Comparator.comparingLong((String word) -> wordFrequency.getOrDefault(word, 0L))
-                                                       .reversed()
-                                                       .thenComparing(Comparator.naturalOrder());
-        Map<String, List<String>> index = new HashMap<>();
-        grouped.forEach((number, words) -> index.put(number, words.stream().sorted(mostCommonFirst).toList()));
+        Comparator<RankedWord> mostCommonFirst = Comparator.comparingLong(RankedWord::count)
+                                                           .reversed()
+                                                           .thenComparing(RankedWord::word);
+        // Sorted by number, so the all-numbers view (and its JSON) comes out in order.
+        SortedMap<String, List<RankedWord>> index = new TreeMap<>();
+        grouped.forEach((number, words) -> index.put(number, words.stream()
+                .map(word -> new RankedWord(word, wordFrequency.getOrDefault(word, 0L)))
+                .sorted(mostCommonFirst)
+                .toList()));
 
         // Lookups log at DEBUG, so in production this line is the sign the dictionary (and ranking) loaded.
         long ranked = grouped.values().stream().flatMap(Set::stream).filter(wordFrequency::containsKey).count();
         logger.info("Loaded {} words under {} numbers from [{}], {} of them ranked by word frequency",
                     grouped.values().stream().mapToInt(Set::size).sum(), index.size(), dictionary, ranked);
-        return Map.copyOf(index);
+        return Collections.unmodifiableSortedMap(index);
     }
 }

@@ -32,7 +32,8 @@ class ComboApplicationTest
            .andExpect(status().isOk())
            .andExpect(jsonPath("$.info.title").value("Spring Boot REST API"))
            .andExpect(jsonPath("$.paths['/combo/words/{word}'].get").exists())
-           .andExpect(jsonPath("$.paths['/combo/numbers/{number}'].get").exists());
+           .andExpect(jsonPath("$.paths['/combo/numbers/{number}'].get").exists())
+           .andExpect(jsonPath("$.paths['/combo/numbers'].get").exists());
     }
 
     @Test

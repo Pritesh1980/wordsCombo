@@ -19,6 +19,9 @@
     <properties>
         <!-- Spring Boot's parent turns this into maven.compiler.release. -->
         <java.version>21</java.version>
+        <!-- For the browser-tests profile. CI caches Chromium under this version, since each Playwright release
+             pins its own Chromium build. -->
+        <playwright.version>1.65.2</playwright.version>
 
         <!-- SonarQube Cloud (https://sonarcloud.io), run from .github/workflows/maven.yml
              once the SONAR_TOKEN secret exists. Org and key are the defaults SonarQube
@@ -76,6 +79,19 @@
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>3.2.1</version>
+        </dependency>
+
+        <!-- three.js for the city page at /. Spring Boot serves WebJars at /webjars/..., and webjars-locator-lite
+             (version from Boot) lets the page leave the version out of the path, so Dependabot can bump three
+             without touching the page. -->
+        <dependency>
+            <groupId>org.webjars.npm</groupId>
+            <artifactId>three</artifactId>
+            <version>0.187.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.webjars</groupId>
+            <artifactId>webjars-locator-lite</artifactId>
         </dependency>
 
         <dependency>
@@ -195,5 +211,52 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Browser tests: CityPageIT (src/browser-test/java) drives the city page at / in headless Chromium
+             with Playwright. They're in a profile because Playwright's driver-bundle jar is 220 MB: default
+             builds, the Dockerfile and the other CI jobs never download it. Run them with -Pbrowser-tests
+             and -Dcombo.url=<running app> or -Dcombo.image=<image>; see the README. -->
+        <profile>
+            <id>browser-tests</id>
+            <dependencies>
+                <dependency>
+                    <groupId>com.microsoft.playwright</groupId>
+                    <artifactId>playwright</artifactId>
+                    <version>${playwright.version}</version>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>add-browser-test-source</id>
+                                <goals>
+                                    <goal>add-test-source</goal>
+                                </goals>
+                                <configuration>
+                                    <sources>
+                                        <source>src/browser-test/java</source>
+                                    </sources>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <!-- Only runs Playwright's installer, which downloads Chromium (once per version):
+                           mvn -Pbrowser-tests test-compile exec:java -Dexec.mainClass=com.microsoft.playwright.CLI \
+                               -Dexec.classpathScope=test -Dexec.args="install chromium" -->
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.8.0</version>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
 </project>

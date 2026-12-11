@@ -3,20 +3,19 @@ package cloud.mistry.combo;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.output.Slf4jLogConsumer;
-import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.lifecycle.Startables;
-import org.testcontainers.utility.DockerImageName;
 
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Duration;
 
+import static cloud.mistry.combo.ComboImage.IMAGE;
+import static cloud.mistry.combo.ComboImage.MANAGEMENT_PORT;
+import static cloud.mistry.combo.ComboImage.SERVER_PORT;
+import static cloud.mistry.combo.ComboImage.container;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -35,15 +34,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  */
 class DockerImageIT
 {
-    private static final String IMAGE = System.getProperty("combo.image", "");
-
     private static final HttpClient HTTP = HttpClient.newHttpClient();
-
-    /** The API and the probes (/livez, /readyz). */
-    private static final int SERVER_PORT = 8080;
-
-    /** Actuator: /actuator/prometheus and /actuator/health. */
-    private static final int MANAGEMENT_PORT = 8081;
 
     /** As shipped: the dictionary bundled at /usr/share/dict/words. */
     private static GenericContainer<?> combo;
@@ -65,19 +56,6 @@ class DockerImageIT
     {
         if( combo != null ) combo.stop();
         if( noDictionary != null ) noDictionary.stop();
-    }
-
-    /**
-     * Liveness is UP even without a dictionary, so it tells us the app has started either way.
-     * The container's own log goes to the test output, prefixed with its name, for when a test fails.
-     */
-    private static GenericContainer<?> container(String name)
-    {
-        return new GenericContainer<>(DockerImageName.parse(IMAGE))
-                .withLogConsumer(new Slf4jLogConsumer(LoggerFactory.getLogger("container." + name)))
-                .withExposedPorts(SERVER_PORT, MANAGEMENT_PORT)
-                .waitingFor(Wait.forHttp("/livez").forPort(SERVER_PORT).forStatusCode(200))
-                .withStartupTimeout(Duration.ofMinutes(2));
     }
 
     private static HttpResponse<String> get(GenericContainer<?> container, int port, String path) throws IOException, InterruptedException
