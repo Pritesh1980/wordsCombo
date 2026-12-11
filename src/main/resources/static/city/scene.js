@@ -17,9 +17,11 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
  *            uFlashPos: {value: THREE.Vector3}}} uniforms Shared by every shader in the city.
  * @property {THREE.Color} sky The background and fog colour. Lightning lights it up; it's uFogColor's value.
  * @property {THREE.Color} fog The sky at rest.
- * @property {(callback: (dt: number, now: number) => void) => void} onFrame Called every frame, before rendering,
- *           with the seconds since the last frame (at most 0.1) and since the start.
+ * @property {(callback: (dt: number, now: number) => boolean) => void} onFrame Called every frame, before drawing,
+ *           with the seconds since the last frame (at most 0.1) and since the start. A callback returns true when it
+ *           changed something that's drawn; a frame is drawn only then, or when the camera moves.
  * @property {() => void} resize
+ * @property {() => void} requestRender Draws the next frame, for a change no callback reports (a new selection).
  */
 
 /**
@@ -43,6 +45,11 @@ export function createScene(container) {
 
   // Mouse: drag to pan, right-drag to turn, scroll to zoom. Touch: one finger, pinch and twist.
   const controls = new MapControls(camera, renderer.domElement);
+  // Draw only when something changed, so an idle city costs nothing (a phone or a laptop on battery). The controls
+  // say 'change' while the camera moves, damping included.
+  let dirty = true;
+  const requestRender = () => { dirty = true; };
+  controls.addEventListener('change', requestRender);
   controls.enableDamping = true;
   controls.zoomToCursor = true;
   controls.maxPolarAngle = Math.PI / 2 - 0.04;
@@ -69,6 +76,7 @@ export function createScene(container) {
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
     composer.setSize(innerWidth, innerHeight);
+    requestRender();
   }
   addEventListener('resize', resize);
   resize();
@@ -80,8 +88,10 @@ export function createScene(container) {
     const dt = last === null ? 0 : Math.min((time - last) / 1000, 0.1);
     last = time;
     now += dt;
-    for (const callback of callbacks) callback(dt, now);
+    for (const callback of callbacks) if (callback(dt, now)) dirty = true;
     if (controls.enabled) controls.update(dt);
+    if (!dirty) return;
+    dirty = false;
     // Fog thickens near the ground so street level has depth; from high up you see the whole city.
     uniforms.uFogDensity.value = 1 / (40 + 8 * Math.max(camera.position.y, 0));
     // The near plane follows the height, so depth precision goes where the camera is looking.
@@ -93,7 +103,8 @@ export function createScene(container) {
     composer.render();
   });
 
-  return { renderer, scene, camera, controls, composer, uniforms, sky, fog, onFrame: cb => callbacks.push(cb), resize };
+  return { renderer, scene, camera, controls, composer, uniforms, sky, fog, onFrame: cb => callbacks.push(cb), resize,
+           requestRender };
 }
 
 /** Plain, and wide enough to fill the view from above. The streets are the empty rows and columns. */
@@ -101,27 +112,26 @@ function createGround(uniforms) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */`
-      varying float vDist;
       varying vec3 vWorld;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
         vWorld = world.xyz;
-        vec4 mv = viewMatrix * world;
-        vDist = length(mv.xyz);
-        gl_Position = projectionMatrix * mv;
+        gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: /* glsl */`
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       uniform float uFlash;
       uniform vec3 uFlashPos;
-      varying float vDist;
       varying vec3 vWorld;
       void main() {
+        // Per pixel: the plane's corners are kilometres away, and a distance worked out there and interpolated
+        // would fog the ground at the camera's feet.
+        float dist = length(vWorld - cameraPosition);
         // Lightning lights the ground around where it strikes.
         float d = length(uFlashPos.xz - vWorld.xz);
         vec3 c = vec3(0.006, 0.008, 0.015) + vec3(0.5, 0.55, 0.75) * uFlash * (0.01 + 0.25 / (1.0 + d * d / 600.0));
-        gl_FragColor = vec4(mix(uFogColor, c, exp(-pow(uFogDensity * vDist, 2.0))), 1.0);
+        gl_FragColor = vec4(mix(uFogColor, c, exp(-pow(uFogDensity * dist, 2.0))), 1.0);
       }`,
   }));
   // Nothing is below the ground, so draw it first and keep it out of the depth buffer: from high up a one-storey

@@ -45,8 +45,8 @@ const FLIGHT = 2.6;
  * @param {object} controls MapControls; they're off while the camera flies.
  * @param {{reducedMotion: boolean}} options With reduced motion every flight is a cut.
  */
-export function createFlights(camera, controls, { reducedMotion }) {
-  let flight = null;
+export function createFlights(camera, controls, options) {
+  let { reducedMotion } = options, flight = null;
 
   /**
    * @param {THREE.Vector3} position Where the camera ends up.
@@ -65,9 +65,9 @@ export function createFlights(camera, controls, { reducedMotion }) {
     controls.enabled = false;
   }
 
-  /** Advances the flight; call every frame. */
+  /** Advances the flight; call every frame. Returns whether it moved the camera. */
   function step(dt) {
-    if (!flight) return;
+    if (!flight) return false;
     flight.t = Math.min(1, flight.t + dt / FLIGHT);
     const e = flight.t * flight.t * (3 - 2 * flight.t);   // smoothstep
     const p = flight.fromPosition.clone().lerp(flight.position, e);
@@ -80,12 +80,18 @@ export function createFlights(camera, controls, { reducedMotion }) {
       flight = null;
       controls.enabled = true;
     }
+    return true;
   }
 
   return {
     flyTo,
     step,
     busy: () => flight !== null,
+    /** Reduced motion turned on mid-flight lands it at once. */
+    setReducedMotion(on) {
+      reducedMotion = on;
+      if (on && flight) flight.t = 1;
+    },
     /**
      * A close-up from the street, a little to one side, looking at the building's middle.
      * @param {string} number

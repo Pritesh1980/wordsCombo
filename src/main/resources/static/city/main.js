@@ -9,15 +9,24 @@ import { createWeather } from './weather.js';
 
 const body = document.body;
 const status = document.getElementById('status');
-// People who asked their device for less motion get cuts instead of camera flights, and no flashes.
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// People who asked their device for less motion get cuts instead of camera flights, and no flashes. They may ask
+// with the page open, so it's followed as it changes.
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+let reducedMotion = motion.matches;
 
-/** The opening flight lands on MANNER's tower. */
+/** The opening flight lands on MANNER's tower, or on the tallest one a dictionary without it has. */
 const OPENING = '314458';
 /** A press that moves further than this is a drag (pan or turn), not a click on a building. */
 const CLICK_SLOP = 8;
 
 start();
+
+function openingOf(city) {
+  if (city.indexOf.has(OPENING)) return OPENING;
+  let tallest = 0;
+  city.words.forEach((words, i) => { if (words.length > city.words[tallest].length) tallest = i; });
+  return city.numbers[tallest];
+}
 
 function fail(reason) {
   body.dataset.state = 'error';
@@ -77,6 +86,7 @@ async function start() {
   function select(number) {
     const index = number === null ? undefined : city.indexOf.get(number);
     buildings.select(index ?? -1);
+    view.requestRender();
     if (number === null) card.clear();
     else card.show(number, index === undefined ? null : city.words[index]);
   }
@@ -138,6 +148,9 @@ async function start() {
     press = null;
   });
   canvas.addEventListener('pointermove', event => {
+    // A press that has moved past the slop is a drag, even if it comes back to where it started.
+    if (press && press.id === event.pointerId
+        && Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_SLOP) press = null;
     if (event.pointerType === 'touch') return;   // no hover on a phone; a tap selects
     mouse = { x: event.clientX, y: event.clientY };
     tipStale = true;
@@ -169,6 +182,11 @@ async function start() {
         (last ? ` · ${count(strikes)} ${strikes === 1 ? 'strike' : 'strikes'}, last ${last.number} ${last.word} +${last.rest}` : '');
     },
   });
+  motion.addEventListener('change', () => {
+    reducedMotion = motion.matches;
+    flights.setReducedMotion(reducedMotion);
+    weather.setReducedMotion(reducedMotion);
+  });
   toggle(document.getElementById('rain'), on => weather.setRain(on));
   toggle(document.getElementById('thunder'), on => weather.setThunder(on));
 
@@ -195,8 +213,8 @@ async function start() {
 
   let frames = 0;
   view.onFrame(dt => {
-    flights.step(dt);
-    weather.step(dt);
+    const flew = flights.step(dt);
+    const weatherChanged = weather.step(dt);
     if (flights.busy()) {
       tip.style.display = 'none';
       tipStale = true;
@@ -206,15 +224,16 @@ async function start() {
     }
     // Tests wait for this: it's set once a frame with the buildings has been drawn.
     if (++frames === 2) body.dataset.buildings = String(city.numbers.length);
+    return flew || weatherChanged;
   });
 
   // Open on the whole city from above, then drop to a tower. With reduced motion, cut straight there.
-  if (reducedMotion) goTo(OPENING);
+  if (reducedMotion) goTo(openingOf(city));
   else {
     controls.enabled = false;
     opening = setTimeout(() => {
       opening = null;
-      goTo(OPENING);
+      goTo(openingOf(city));
     }, 1400);
   }
 }

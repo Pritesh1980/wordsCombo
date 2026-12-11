@@ -58,7 +58,10 @@ on lookups that find three or more words; thunder has its own button.
 It's plain ES modules in `src/main/resources/static/` (`index.html`, `city/*.js`), with no build step. three.js
 comes from the `org.webjars.npm:three` WebJar at `/webjars/three/...` (no version in the path, so Dependabot can
 bump it), so the page needs nothing but the app. Lightning flashes at most three times a second (WCAG 2.3.1), and
-not at all if your device asks for reduced motion, which also turns camera flights into cuts.
+not at all if your device asks for reduced motion, which also turns camera flights into cuts (it takes effect at
+once, without a reload). The page draws a frame only when something changes, so an idle city costs nothing. Any
+dictionary works: buildings can have any number of storeys, and without MANNER (314458) the page opens on the
+tallest tower.
 
 # Tests
 - `mvn verify`: unit and API tests, plus JaCoCo coverage in `target/site/jacoco/`.

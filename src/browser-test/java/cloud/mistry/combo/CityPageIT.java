@@ -3,6 +3,7 @@ package cloud.mistry.combo;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Mouse;
 import com.microsoft.playwright.CDPSession;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
@@ -325,6 +326,12 @@ class CityPageIT
         page.press("#q", "Enter");
     }
 
+    /** The number on the card, or "" when the card is empty. */
+    private String cardNumber()
+    {
+        return (String) page.evaluate("() => document.querySelector('#card .num')?.textContent ?? ''");
+    }
+
     /** The card's storeys, top first, without the "street level" label. */
     private String storeys()
     {
@@ -391,9 +398,56 @@ class CityPageIT
         open(baseUrl);
         page.waitForSelector("body[data-state='ready']");
         page.mouse().click(640, 360);   // whatever is at the middle of the city, or nothing
-        String picked = page.isVisible("#card .num") ? page.textContent("#card .num") : "";
+        String picked = cardNumber();
         page.waitForTimeout(2500);
-        assertEquals(picked, page.isVisible("#card .num") ? page.textContent("#card .num") : "", "a click");
+        assertEquals(picked, cardNumber(), "a click");
+    }
+
+    /** A dictionary without MANNER (314458) still opens on a tower: the tallest it has. */
+    @Test
+    void openingFindsATowerInAnyDictionary()
+    {
+        page.route("**/combo/numbers", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
+                .setBody("{\"813358\":[{\"word\":\"HAMMER\",\"count\":30839}],"
+                         + "\"012250\":[{\"word\":\"TABLET\",\"count\":7},{\"word\":\"TALBOT\",\"count\":5}]}")));
+        openCity();
+
+        assertEquals("012250", cardNumber());
+    }
+
+    /** A drag that wanders off and comes back near where it started is still a drag, not a click. */
+    @Test
+    void dragThatComesBackIsNotAClick()
+    {
+        openCity();
+        search("000000");   // an empty lot: a click near here would clear the card
+        page.mouse().move(640, 400);
+        page.mouse().down();
+        page.mouse().move(900, 400, new Mouse.MoveOptions().setSteps(5));
+        page.mouse().move(642, 401, new Mouse.MoveOptions().setSteps(5));
+        page.mouse().up();
+
+        assertEquals("000000", cardNumber());
+    }
+
+    /** Someone who turns on reduced motion with the page open gets it at once: searches cut, nothing flashes. */
+    @Test
+    void reducedMotionAppliesWithoutAReload()
+    {
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.NO_PREFERENCE));
+        openCity();
+        page.emulateMedia(new Page.EmulateMediaOptions().setReducedMotion(ReducedMotion.REDUCE));
+
+        search("HAMMER");
+        page.evaluate("async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); }");
+        // Right after the search the camera is already at HAMMER's door: the middle of the screen shows it or a
+        // neighbour (814358 stands just in front), not the city from 1,000 units up.
+        Object near = page.evaluate("() => { const n = window.city.pick(640, 400);"
+                                    + " return n === null ? null : Math.hypot(+n.slice(3) - 358, +n.slice(0, 3) - 813); }");
+        assertTrue(near instanceof Number d && d.doubleValue() <= 3, "a search cuts to its building, but the middle shows " + near);
+
+        Sampled sampled = strikeAndSample("[[0, '314425']]", 0.6);
+        assertEquals(0, sampled.flashes(), "flashes after turning on reduced motion");
     }
 
     /**
@@ -483,6 +537,52 @@ class CityPageIT
                 })()"""));
     }
 
+    /** A rain lookup that strikes its building also hits it; the hit's glow mustn't dim the strike's blaze. */
+    @Test
+    void strikeOutshinesItsOwnRainHit()
+    {
+        double peak = ((Number) module("/city/weather.js", """
+                (async () => {
+                  const THREE = await import('three');
+                  const city = { numbers: ['314425'], words: [['CANDLE', 'HANDLE', 'MANTLE']], indexOf: new Map([['314425', 0]]) };
+                  const buildings = { flash: new Float32Array(1), heightOf: () => 0.84, flashChanged() {} };
+                  const fog = new THREE.Color(0, 0, 0);
+                  const weather = m.createWeather({
+                    scene: new THREE.Scene(), city, buildings, fog, sky: fog.clone(),
+                    uniforms: { uFogDensity: { value: 0.01 }, uFlash: { value: 0 }, uFlashPos: { value: new THREE.Vector3() } },
+                    camera: new THREE.PerspectiveCamera(), renderer: { getPixelRatio: () => 1 },
+                    reducedMotion: false, random: () => 0.3144255, onStats() {},
+                  });
+                  weather.setRain(true);
+                  weather.step(0.01);   // 4 lookups, all 314425: each will hit it and strike it 0.45 s later
+                  weather.setRain(false);
+                  let peak = 0;
+                  for (let i = 0; i < 60; i++) {
+                    weather.step(0.01);
+                    peak = Math.max(peak, buildings.flash[0]);
+                  }
+                  return peak;
+                })()""")).doubleValue();
+        assertTrue(peak > 2, "the struck building's glow peaked at " + peak);
+    }
+
+    /** A dictionary can put more than nine words under one number: every storey keeps its own letters. */
+    @Test
+    void wordsLayoutFitsAnyNumberOfStoreys()
+    {
+        assertEquals(true, module("/city/buildings.js", """
+                (() => {
+                  const tall = Array.from({ length: 12 }, (_, s) => String.fromCharCode(65 + s).repeat(6));
+                  const city = { numbers: ['111111', '111112'], words: [tall, ['ZYXWVU']],
+                                 brightness: [tall.map((_, s) => 20 + s), [200]] };
+                  const { texels, offsets } = m.wordsLayout(city);
+                  return city.words.every((words, b) => words.every((word, s) => [...word].every((letter, l) => {
+                    const at = (offsets[b] + s * 6 + l) * 4;
+                    return texels[at] === letter.charCodeAt(0) - 64 && texels[at + 1] === city.brightness[b][s];
+                  })));
+                })()"""));
+    }
+
     /** 400 simulated lookups a second; about 1.7% find words. Software rendering can be slow, so it polls. */
     @Test
     void rainCountsLookups()
@@ -510,27 +610,78 @@ class CityPageIT
         assertTrue(twice.endsWith(" · 2 strikes, last 314425 CANDLE +8"), twice);
     }
 
-    /** With no rain and nothing glowing, a frame sends nothing new to the GPU: an idle city costs little. */
-    @Test
-    void idleCityUploadsNothing()
+    /** Counts the page's WebGL buffer uploads and draw calls in window.gpu. */
+    private static final String GPU_COUNTERS = """
+            window.gpu = { uploads: 0, draws: 0 };
+            const count = (key, names) => {
+              for (const name of names) {
+                const original = WebGL2RenderingContext.prototype[name];
+                WebGL2RenderingContext.prototype[name] = function (...args) { window.gpu[key]++; return original.apply(this, args); };
+              }
+            };
+            count('uploads', ['bufferData', 'bufferSubData']);
+            count('draws', ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']);
+            """;
+
+    /** The GPU work in the next {@code frames} frames, as {"uploads":n,"draws":n}, after 10 frames for the camera to settle. */
+    private String gpuWork(int frames)
     {
-        page.addInitScript("""
-                window.uploads = 0;
-                for (const name of ['bufferData', 'bufferSubData']) {
-                  const original = WebGL2RenderingContext.prototype[name];
-                  WebGL2RenderingContext.prototype[name] = function (...args) { window.uploads++; return original.apply(this, args); };
-                }
-                """);
-        openCity();
-        Object uploads = page.evaluate("""
-                async () => {
+        return (String) page.evaluate("""
+                async frames => {
                   const frame = () => new Promise(requestAnimationFrame);
-                  for (let i = 0; i < 3; i++) await frame();
-                  const before = window.uploads;
-                  for (let i = 0; i < 5; i++) await frame();
-                  return window.uploads - before;
-                }""");
-        assertEquals(0, ((Number) uploads).intValue(), "buffer uploads in 5 idle frames");
+                  for (let i = 0; i < 10; i++) await frame();
+                  const before = { ...window.gpu };
+                  for (let i = 0; i < frames; i++) await frame();
+                  return JSON.stringify({ uploads: window.gpu.uploads - before.uploads, draws: window.gpu.draws - before.draws });
+                }""", frames);
+    }
+
+    /** With the camera still, no rain and nothing glowing, the page neither uploads nor draws: an idle city is free. */
+    @Test
+    void idleCityDoesNoGpuWork()
+    {
+        page.addInitScript(GPU_COUNTERS);
+        openCity();
+
+        assertEquals("{\"uploads\":0,\"draws\":0}", gpuWork(5), "GPU work in 5 idle frames");
+    }
+
+    /** A click that only changes the selection still redraws, so its highlight goes. */
+    @Test
+    void selectionRedraws()
+    {
+        page.addInitScript(GPU_COUNTERS);
+        openCity();
+        gpuWork(0);
+        int before = ((Number) page.evaluate("() => window.gpu.draws")).intValue();
+
+        page.mouse().click(640, 30);   // the sky above MANNER's tower: clears the selection
+        page.evaluate("async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); }");
+
+        assertEquals("", cardNumber());
+        assertTrue(((Number) page.evaluate("() => window.gpu.draws")).intValue() > before, "no redraw after the selection changed");
+    }
+
+    /** From the street, the ground at your feet is dark ground, not fog: fog is worked out per pixel. */
+    @Test
+    void groundNearTheCameraIsNotFogged() throws IOException
+    {
+        openCity();   // reduced motion: a cut to the close-up of MANNER's tower
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(page.locator("canvas").screenshot()));
+
+        double ground = meanBlue(image, image.getHeight() - 8, image.getHeight()), sky = meanBlue(image, 0, 8);
+        assertTrue(ground < sky - 4, "ground " + ground + " against sky " + sky);
+    }
+
+    /** The mean blue level (0-255) of rows {@code from} (inclusive) to {@code to}: lit windows are warm, fog is blue. */
+    private static double meanBlue(BufferedImage image, int from, int to)
+    {
+        long sum = 0;
+        for( int y = from; y < to; y++ )
+        {
+            for( int x = 0; x < image.getWidth(); x++ ) sum += image.getRGB(x, y) & 0xff;
+        }
+        return (double) sum / ((long) (to - from) * image.getWidth());
     }
 
     @Test

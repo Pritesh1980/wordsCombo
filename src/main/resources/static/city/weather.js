@@ -290,7 +290,11 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
       }
     },
     strike,
-    /** Call every frame. */
+    /** People can ask for reduced motion with the page open: flashes stop at once. */
+    setReducedMotion(on) {
+      reducedMotion = on;
+    },
+    /** Call every frame. Returns whether anything it draws changed, so the frame needs drawing. */
     step(dt) {
       now += dt;
       if (raining) {
@@ -298,6 +302,7 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
         onStats({ ...stats });
       }
       while (pendingStrikes.length && pendingStrikes[0][0] <= now) strike(pendingStrikes.shift()[1]);
+      const striking = strikes.length > 0;   // bolts, flashes and the sky change, up to the frame a strike ends
       stepStrikes();
 
       // Drops go to the GPU only while some are falling or splashing (including the frame the last one ends).
@@ -315,9 +320,11 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
 
       // A hit flares its building warm, then it fades. Nothing to do while no building glows.
       while (pendingHits.length && pendingHits[0][0] <= now) {
-        buildings.flash[pendingHits.shift()[1]] = 1;
+        const index = pendingHits.shift()[1];
+        buildings.flash[index] = Math.max(buildings.flash[index], 1);   // a strike's blaze outshines its own hit
         glowing = true;
       }
+      const glowed = glowing;
       if (glowing) {
         glowing = false;
         const decay = Math.exp(-dt * 2.2);
@@ -328,6 +335,7 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
         }
         buildings.flashChanged();   // also on the frame the last glow goes out
       }
+      return striking || falling || glowed;
     },
     /** How strongly lightning lights the sky and the city right now: 0 at rest, and always 0 with reduced motion. */
     skyFlash: () => flashLevel,

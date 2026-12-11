@@ -7,11 +7,10 @@ import { positionOf } from './rules.js';
 export const STOREY = 0.28;
 export const FOOTPRINT = 0.84;
 
-/** A building has at most 9 storeys (words) of 6 letters. */
-const STOREYS = 9;
+/** Letters in a word: one window each. */
 const LETTERS = 6;
-/** Buildings per row of the words texture. */
-const PER_ROW = 16;
+/** Texels in a row of the words texture. WebGL 2 guarantees textures at least 2048 wide. */
+const WORDS_WIDTH = 2048;
 const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
 /**
@@ -31,12 +30,13 @@ const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
  */
 export function createBuildings(city, uniforms, renderer) {
   const count = city.numbers.length;
+  const layout = wordsLayout(city);
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const material = new THREE.ShaderMaterial({
     uniforms: {
       ...uniforms,
       uAtlas: { value: glyphAtlas(renderer) },
-      uWords: { value: wordsTexture(city) },
+      uWords: { value: wordsTexture(layout) },
       uSelected: { value: -1 },
     },
     vertexShader: VERTEX,
@@ -59,6 +59,7 @@ export function createBuildings(city, uniforms, renderer) {
   box.setAttribute('aId', new THREE.InstancedBufferAttribute(id, 1));
   box.setAttribute('aCount', new THREE.InstancedBufferAttribute(storeys, 1));
   box.setAttribute('aNum', new THREE.InstancedBufferAttribute(number, 1));
+  box.setAttribute('aOffset', new THREE.InstancedBufferAttribute(layout.offsets, 1));
   const flashAttribute = new THREE.InstancedBufferAttribute(flash, 1).setUsage(THREE.DynamicDrawUsage);
   box.setAttribute('aFlash', flashAttribute);
   mesh.computeBoundingSphere();
@@ -88,18 +89,32 @@ function glyphAtlas(renderer) {
 }
 
 /**
- * Every building's words: 9 storeys x 6 letters per building, 16 buildings to a row.
- * R is the letter (1 = A ... 26 = Z, 0 = no storey) and G the storey's brightness.
+ * Every storey's letters, one texel each, building after building, so a building can have any number of storeys:
+ * storey s's letter l of building i is texel offsets[i] + s * 6 + l, counting along the rows.
+ * R is the letter (1 = A ... 26 = Z) and G the storey's brightness.
+ * @param {{words: string[][], brightness: number[][]}} city
+ * @returns {{texels: Uint8Array, width: number, height: number, offsets: Float32Array}} Offsets are whole numbers,
+ *          which a float holds exactly up to 16,777,216 texels.
  */
-function wordsTexture(city) {
-  const rowWidth = PER_ROW * STOREYS * LETTERS, rows = Math.ceil(city.numbers.length / PER_ROW);
-  const texels = new Uint8Array(rowWidth * rows * 4);
+export function wordsLayout(city) {
+  const offsets = new Float32Array(city.words.length);
+  let total = 0;
+  city.words.forEach((words, i) => {
+    offsets[i] = total;
+    total += words.length * LETTERS;
+  });
+  const width = WORDS_WIDTH, height = Math.max(1, Math.ceil(total / width));
+  const texels = new Uint8Array(width * height * 4);
   city.words.forEach((words, i) => words.forEach((word, storey) => [...word].forEach((letter, l) => {
-    const at = (Math.floor(i / PER_ROW) * rowWidth + (i % PER_ROW) * STOREYS * LETTERS + storey * LETTERS + l) * 4;
+    const at = (offsets[i] + storey * LETTERS + l) * 4;
     texels[at] = letter.charCodeAt(0) - 64;
     texels[at + 1] = city.brightness[i][storey];
   })));
-  const texture = new THREE.DataTexture(texels, rowWidth, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
+  return { texels, width, height, offsets };
+}
+
+function wordsTexture({ texels, width, height }) {
+  const texture = new THREE.DataTexture(texels, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
   texture.needsUpdate = true;
   return texture;
 }
@@ -109,7 +124,9 @@ const VERTEX = /* glsl */`
   attribute float aCount;
   attribute float aNum;
   attribute float aFlash;
+  attribute float aOffset;
   flat varying float vId;
+  flat varying float vOffset;
   flat varying float vCount;
   flat varying float vNum;
   varying float vFlash;
@@ -121,6 +138,7 @@ const VERTEX = /* glsl */`
     vId = aId;
     vCount = aCount;
     vNum = aNum;
+    vOffset = aOffset;
     vFlash = aFlash;
     vLocal = position;
     vNormal = normal;
@@ -141,6 +159,7 @@ const FRAGMENT = /* glsl */`
   flat varying float vId;
   flat varying float vCount;
   flat varying float vNum;
+  flat varying float vOffset;
   varying float vFlash;
   varying vec3 vLocal;
   varying vec3 vNormal;
@@ -154,8 +173,8 @@ const FRAGMENT = /* glsl */`
   }
 
   vec4 cell(float storey, float letter) {
-    int id = int(vId + 0.5);
-    return texelFetch(uWords, ivec2((id % ${PER_ROW}) * ${STOREYS * LETTERS} + int(storey) * ${LETTERS} + int(letter), id / ${PER_ROW}), 0);
+    int at = int(vOffset + 0.5) + int(storey) * ${LETTERS} + int(letter);
+    return texelFetch(uWords, ivec2(at % ${WORDS_WIDTH}, at / ${WORDS_WIDTH}), 0);
   }
 
   void main() {
