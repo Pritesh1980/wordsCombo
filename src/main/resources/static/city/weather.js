@@ -77,6 +77,8 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
   const strikes = [], pendingStrikes = [], pendingHits = [];
   let raining = false, owed = 0, nextDrop = 0, now = 0, flashLevel = 0, flashes = 0;
   let audio = null, thunderOn = false;
+  /** Thunder playing or still on its way, so turning thunder off can silence it. */
+  const sounding = new Set();
 
   // ---- rain: one point per lookup, falling for FALL seconds then splashing (blue for a miss, amber for a hit)
   const dropPosition = new Float32Array(POOL * 3), dropAge = new Float32Array(POOL).fill(-1);
@@ -263,6 +265,8 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
     lowPass.frequency.value = 140 + 1200 * near;
     gain.gain.value = 0.15 + 0.85 * near;
     source.connect(lowPass).connect(gain).connect(audio.destination);
+    source.onended = () => sounding.delete(source);
+    sounding.add(source);
     source.start(audio.currentTime + delay);
   }
 
@@ -275,6 +279,10 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
       thunderOn = on;
       if (on && !audio) audio = new AudioContext();
       if (on) audio.resume();
+      else {
+        for (const source of sounding) source.stop();
+        sounding.clear();
+      }
     },
     strike,
     /** Call every frame. */

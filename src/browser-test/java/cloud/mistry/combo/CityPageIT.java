@@ -3,11 +3,13 @@ package cloud.mistry.combo;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.CDPSession;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.ReducedMotion;
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -505,10 +507,18 @@ class CityPageIT
         page.click("#rain");
         page.evaluate("() => window.city.strike('314425')");
 
+        assertStatsClearOfHint("rain on");
+
+        page.click("#rain");   // the stats line stays when the rain stops
+        assertStatsClearOfHint("rain off");
+    }
+
+    private void assertStatsClearOfHint(String when)
+    {
         BoundingBox stats = page.locator("#rainStats").boundingBox();
         BoundingBox hint = page.isVisible("#hint") ? page.locator("#hint").boundingBox() : null;
         assertTrue(hint == null || stats.x + stats.width <= hint.x || hint.y + hint.height <= stats.y
-                   || stats.y + stats.height <= hint.y, "the stats line overlaps the hint");
+                   || stats.y + stats.height <= hint.y, "the stats line overlaps the hint, " + when);
     }
 
     /** Off by default; audio can only start from a click, so the click creates it. */
@@ -520,5 +530,84 @@ class CityPageIT
 
         page.click("#thunder");
         assertEquals("true", page.getAttribute("#thunder", "aria-pressed"));
+    }
+
+    /** Turning thunder off silences thunder already on its way, not just later strikes. */
+    @Test
+    void thunderOffSilencesThunderOnItsWay()
+    {
+        page.addInitScript("""
+                window.sounds = { started: 0, stopped: 0 };
+                const start = AudioBufferSourceNode.prototype.start, stop = AudioBufferSourceNode.prototype.stop;
+                AudioBufferSourceNode.prototype.start = function (...args) { window.sounds.started++; return start.apply(this, args); };
+                AudioBufferSourceNode.prototype.stop = function (...args) { window.sounds.stopped++; return stop.apply(this, args); };
+                """);
+        openCity();
+        page.click("#thunder");
+        page.evaluate("() => window.city.strike('314425')");   // about 330 m away: it arrives about 1 s later
+        page.click("#thunder");
+
+        assertEquals("{\"started\":1,\"stopped\":1}", page.evaluate("() => JSON.stringify(window.sounds)"));
+    }
+
+    // ---- When the page can't run ----
+
+    /** Some machines have no WebGL (GPU acceleration off, some VMs): the page says so instead of "Loading". */
+    @Test
+    void noWebGLShowsAnError()
+    {
+        expectErrors();
+        page.addInitScript("""
+                const getContext = HTMLCanvasElement.prototype.getContext;
+                HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+                  return type.startsWith('webgl') ? null : getContext.call(this, type, ...args);
+                };
+                """);
+        open(baseUrl);
+        page.waitForSelector("body[data-state='error']");
+        assertEquals("Couldn't load the city: it needs WebGL 2, which this browser can't provide.", page.textContent("#status"));
+    }
+
+    /** If three.js (or any of the page's modules) can't be fetched, the page says so instead of "Loading". */
+    @Test
+    void failedScriptShowsAnError()
+    {
+        expectErrors();
+        page.route("**/three.module.js", Route::abort);
+        open(baseUrl);
+        page.waitForSelector("body[data-state='error']");
+        String status = page.textContent("#status");
+        assertTrue(status.startsWith("Couldn't load the city"), status);
+    }
+
+    // ---- Touch ----
+
+    /**
+     * A pinch where one finger barely moves isn't a tap. Real touch events (CDP), since a synthetic pointer can't be
+     * captured by the controls.
+     */
+    @Test
+    void pinchIsNotATap()
+    {
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.REDUCE)
+                           .setViewportSize(390, 844).setIsMobile(true).setHasTouch(true));
+        openCity();
+        search("000000");
+
+        CDPSession cdp = context.newCDPSession(page);
+        String still = "{\"x\": 250, \"y\": 200, \"id\": 1}";
+        touch(cdp, "touchStart", "{\"x\": 150, \"y\": 500, \"id\": 0}");
+        touch(cdp, "touchStart", "{\"x\": 150, \"y\": 500, \"id\": 0}, " + still);
+        touch(cdp, "touchMove", "{\"x\": 110, \"y\": 560, \"id\": 0}, " + still);
+        touch(cdp, "touchEnd", "{\"x\": 110, \"y\": 560, \"id\": 0}");   // lifts the finger that didn't move
+        touch(cdp, "touchEnd", "");
+
+        assertEquals("000000", page.textContent("#card .num"));
+    }
+
+    private static void touch(CDPSession cdp, String type, String points)
+    {
+        cdp.send("Input.dispatchTouchEvent",
+                 JsonParser.parseString("{\"type\": \"" + type + "\", \"touchPoints\": [" + points + "]}").getAsJsonObject());
     }
 }

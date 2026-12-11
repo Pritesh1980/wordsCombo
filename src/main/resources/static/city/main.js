@@ -19,13 +19,28 @@ const CLICK_SLOP = 8;
 
 start();
 
+function fail(reason) {
+  body.dataset.state = 'error';
+  status.textContent = `Couldn't load the city: ${reason}`;
+}
+
+/** Some machines have no WebGL 2 (GPU acceleration off, some VMs and remote desktops). */
+function hasWebGL2() {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();   // only a probe: give the context back
+  return !!gl;
+}
+
 async function start() {
+  if (!hasWebGL2()) {
+    fail("it needs WebGL 2, which this browser can't provide.");
+    return;
+  }
   let city;
   try {
     city = await loadCity();
   } catch (error) {
-    body.dataset.state = 'error';
-    status.textContent = `Couldn't load the city: ${error.message}`;
+    fail(error.message);
     return;
   }
   if (city.numbers.length === 0) {
@@ -34,8 +49,14 @@ async function start() {
     return;
   }
 
-  const view = createScene(document.getElementById('city'));
-  const buildings = createBuildings(city, view.uniforms, view.renderer);
+  let view, buildings;
+  try {
+    view = createScene(document.getElementById('city'));
+    buildings = createBuildings(city, view.uniforms, view.renderer);
+  } catch (error) {
+    fail(error.message);
+    return;
+  }
   view.scene.add(buildings.mesh);
   body.dataset.state = 'ready';
 
@@ -74,7 +95,9 @@ async function start() {
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2(), tip = document.getElementById('tip');
   const canvas = renderer.domElement;
   // The mouse's last position, and whether the tooltip needs working out again (the mouse or the camera moved).
-  let pressedAt = null, mouse = null, tipStale = false;
+  // `press` is the one pointer that may turn out to be a click or tap; a second finger makes it a gesture instead.
+  let press = null, mouse = null, tipStale = false;
+  const down = new Set();
 
   function pick(clientX, clientY) {
     pointer.set(clientX / innerWidth * 2 - 1, -(clientY / innerHeight) * 2 + 1);
@@ -83,11 +106,23 @@ async function start() {
     return hit ? hit.instanceId : null;
   }
 
-  canvas.addEventListener('pointerdown', event => { pressedAt = { x: event.clientX, y: event.clientY }; });
+  canvas.addEventListener('pointerdown', event => {
+    if (event.isPrimary) down.clear();   // a new gesture: any pointer we lost track of is gone
+    down.add(event.pointerId);
+    press = down.size === 1 ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
+  });
   canvas.addEventListener('pointerup', event => {
-    if (!pressedAt || Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > CLICK_SLOP) return;
+    down.delete(event.pointerId);
+    const tap = press && press.id === event.pointerId
+                && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= CLICK_SLOP;
+    press = null;
+    if (!tap) return;
     const index = pick(event.clientX, event.clientY);
     select(index === null ? null : city.numbers[index]);
+  });
+  canvas.addEventListener('pointercancel', event => {
+    down.delete(event.pointerId);
+    press = null;
   });
   canvas.addEventListener('pointermove', event => {
     if (event.pointerType === 'touch') return;   // no hover on a phone; a tap selects
