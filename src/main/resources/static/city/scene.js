@@ -50,6 +50,8 @@ export function createScene(container) {
   let dirty = true;
   const requestRender = () => { dirty = true; };
   controls.addEventListener('change', requestRender);
+  // After a GPU reset three.js gets its context back, but nothing has changed to say the city needs drawing.
+  renderer.domElement.addEventListener('webglcontextrestored', requestRender);
   controls.enableDamping = true;
   controls.zoomToCursor = true;
   controls.maxPolarAngle = Math.PI / 2 - 0.04;

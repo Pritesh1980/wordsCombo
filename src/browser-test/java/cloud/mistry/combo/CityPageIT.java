@@ -537,6 +537,51 @@ class CityPageIT
                 })()"""));
     }
 
+    /** Reduced motion asked for while the dictionary is still loading counts too. */
+    @Test
+    void reducedMotionChosenWhileLoadingCounts()
+    {
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.NO_PREFERENCE));
+        AtomicReference<Route> held = new AtomicReference<>();
+        page.route("**/combo/numbers", held::set);
+        open(baseUrl);
+        page.waitForCondition(() -> held.get() != null);
+        page.emulateMedia(new Page.EmulateMediaOptions().setReducedMotion(ReducedMotion.REDUCE));
+        held.get().resume();
+        openCity();
+
+        assertEquals(0, strikeAndSample("[[0, '314425']]", 0.6).flashes(), "flashes after asking for reduced motion while loading");
+    }
+
+    /** Turning on reduced motion while a bolt fades doesn't brighten it: it goes on fading as it was. */
+    @Test
+    void reducedMotionNeverBrightensABolt()
+    {
+        String opacities = (String) module("/city/weather.js", """
+                (async () => {
+                  const THREE = await import('three');
+                  const city = { numbers: ['314425'], words: [['CANDLE']], indexOf: new Map([['314425', 0]]) };
+                  const scene = new THREE.Scene(), fog = new THREE.Color(0, 0, 0);
+                  const weather = m.createWeather({
+                    scene, city, fog, sky: fog.clone(),
+                    buildings: { flash: new Float32Array(1), heightOf: () => 0.84, flashChanged() {} },
+                    uniforms: { uFogDensity: { value: 0.01 }, uFlash: { value: 0 }, uFlashPos: { value: new THREE.Vector3() } },
+                    camera: new THREE.PerspectiveCamera(), renderer: { getPixelRatio: () => 1 },
+                    reducedMotion: false, random: () => 0.3144255, onStats() {},
+                  });
+                  weather.strike(0);
+                  const bolt = scene.children.find(child => child.isGroup).children[0].material;
+                  for (let i = 0; i < 30; i++) weather.step(0.01);   // 0.3 s: its flash is over, the bolt still shows
+                  const before = bolt.opacity;
+                  weather.setReducedMotion(true);
+                  weather.step(0.001);
+                  return before + ' ' + bolt.opacity;
+                })()""");
+        double before = Double.parseDouble(opacities.split(" ")[0]), after = Double.parseDouble(opacities.split(" ")[1]);
+        assertTrue(before > 0.1, "the bolt had already gone: " + opacities);
+        assertTrue(after <= before + 0.01, "the bolt brightened from " + before + " to " + after);
+    }
+
     /** A rain lookup that strikes its building also hits it; the hit's glow mustn't dim the strike's blaze. */
     @Test
     void strikeOutshinesItsOwnRainHit()
@@ -660,6 +705,29 @@ class CityPageIT
 
         assertEquals("", cardNumber());
         assertTrue(((Number) page.evaluate("() => window.gpu.draws")).intValue() > before, "no redraw after the selection changed");
+    }
+
+    /** If the browser takes WebGL away and gives it back (a GPU reset), the idle city is drawn again. */
+    @Test
+    void cityComesBackAfterTheGpuResets()
+    {
+        page.addInitScript(GPU_COUNTERS);
+        openCity();
+        gpuWork(0);
+        page.evaluate("""
+                async () => {
+                  const canvas = document.querySelector('#city canvas');
+                  const lose = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+                  const restored = new Promise(resolve => canvas.addEventListener('webglcontextrestored', resolve, { once: true }));
+                  lose.loseContext();
+                  await new Promise(resolve => setTimeout(resolve, 50));
+                  window.gpu.draws = 0;
+                  lose.restoreContext();
+                  await restored;
+                  for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+                }""");
+
+        assertTrue(((Number) page.evaluate("() => window.gpu.draws")).intValue() > 0, "nothing drawn after WebGL came back");
     }
 
     /** From the street, the ground at your feet is dark ground, not fog: fog is worked out per pixel. */

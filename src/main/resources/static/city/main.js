@@ -10,9 +10,8 @@ import { createWeather } from './weather.js';
 const body = document.body;
 const status = document.getElementById('status');
 // People who asked their device for less motion get cuts instead of camera flights, and no flashes. They may ask
-// with the page open, so it's followed as it changes.
+// with the page open, even while it loads, so it's read when the city starts and followed after that.
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
-let reducedMotion = motion.matches;
 
 /** The opening flight lands on MANNER's tower, or on the tallest one a dictionary without it has. */
 const OPENING = '314458';
@@ -71,7 +70,7 @@ async function start() {
 
   const { camera, controls, renderer } = view;
   const card = createCard(document.getElementById('card'));
-  const flights = createFlights(camera, controls, { reducedMotion });
+  const flights = createFlights(camera, controls, { reducedMotion: motion.matches });
 
   // The opening flight waits 1.4 s. If the visitor searches or picks a building first, their choice wins.
   let opening = null;
@@ -175,7 +174,7 @@ async function start() {
   const rainStats = document.getElementById('rainStats');
   const count = n => n.toLocaleString('en');
   const weather = createWeather({
-    ...view, city, buildings, reducedMotion,
+    ...view, city, buildings, reducedMotion: motion.matches,
     onStats({ lookups, found, strikes, last }) {
       const share = lookups ? (100 * found / lookups).toFixed(1) : '0.0';
       rainStats.textContent = `${count(lookups)} lookups · ${count(found)} found words (${share}%)` +
@@ -183,9 +182,8 @@ async function start() {
     },
   });
   motion.addEventListener('change', () => {
-    reducedMotion = motion.matches;
-    flights.setReducedMotion(reducedMotion);
-    weather.setReducedMotion(reducedMotion);
+    flights.setReducedMotion(motion.matches);
+    weather.setReducedMotion(motion.matches);
   });
   toggle(document.getElementById('rain'), on => weather.setRain(on));
   toggle(document.getElementById('thunder'), on => weather.setThunder(on));
@@ -228,7 +226,7 @@ async function start() {
   });
 
   // Open on the whole city from above, then drop to a tower. With reduced motion, cut straight there.
-  if (reducedMotion) goTo(openingOf(city));
+  if (motion.matches) goTo(openingOf(city));
   else {
     controls.enabled = false;
     opening = setTimeout(() => {

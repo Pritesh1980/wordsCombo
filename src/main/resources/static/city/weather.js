@@ -188,7 +188,10 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
       pulses.push({ at: t += 0.05 + random() * 0.13, strength: 0.45 + random() * 0.55, started: null });
     }
     const life = reducedMotion ? GENTLE_BOLT : pulses.at(-1).at + 0.5;
-    strikes.push({ group, born: now, pulses, life, index, position: new THREE.Vector3(x, 30, z) });
+    // How strongly the bolt shows between flashes, fixed for its life: turning on reduced motion stops its flashes
+    // but never brightens it.
+    const fade = reducedMotion ? 1 : 0.35;
+    strikes.push({ group, born: now, pulses, life, fade, index, position: new THREE.Vector3(x, 30, z) });
     stats.strikes++;
     stats.last = { number, word: words[0], rest: words.length - 1 };
     onStats({ ...stats });
@@ -221,7 +224,7 @@ export function createWeather({ scene, city, buildings, uniforms, sky, fog, came
       // The bolt flickers with its flashes; it also fades in and out gently, so a strike whose flashes were
       // refused (or any strike, with reduced motion) still shows.
       const gentle = Math.sin(Math.PI * THREE.MathUtils.clamp(t / st.life, 0, 1));
-      const opacity = Math.max(Math.min(1, f * 1.5), reducedMotion ? gentle : 0.35 * gentle);
+      const opacity = Math.max(Math.min(1, f * 1.5), st.fade * gentle);
       for (const line of st.group.children) line.material.opacity = opacity;
       // A far strike still lights the sky a little.
       const near = 1 / (1 + (camera.position.distanceTo(st.position) / 250) ** 2);
