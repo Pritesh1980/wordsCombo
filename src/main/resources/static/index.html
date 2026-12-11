@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>wordsCombo: the city</title>
+<style>
+  /* Warm is words, cool is numbers, everywhere on the page. */
+  :root { --warm: #ffb15c; --cool: #a9c2ff; --ink: #d9dde6; --dim: #6c7690; --line: #2a3245; --panel: #0b0f18; }
+  html, body { margin: 0; height: 100%; background: #04060b; overflow: hidden; }
+  body { font: 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+  canvas { display: block; touch-action: none; }
+  #city { position: fixed; inset: 0; }
+  .cond { font-family: "DIN Condensed", "Avenir Next Condensed", "Arial Narrow", sans-serif; }
+  #card { position: fixed; left: 28px; top: 22px; pointer-events: none; }
+  #card .num { font-size: 92px; line-height: .9; color: var(--cool); letter-spacing: 2px; }
+  #card .addr { color: var(--dim); margin: 4px 0 10px; }
+  #card ol { list-style: none; margin: 0; padding: 0; }
+  #card li { font-size: 26px; line-height: 1.05; color: var(--warm); letter-spacing: 3px; }
+  #card li small { font: 11px ui-monospace, Menlo, monospace; color: var(--dim); letter-spacing: 0; margin-left: 10px; }
+  #card .miss { font-size: 26px; color: var(--dim); letter-spacing: 1px; }
+  #status { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 80vw;
+            color: var(--dim); text-align: center; }
+  body[data-state="ready"] #status { display: none; }
+  #bar { position: fixed; left: 28px; bottom: 22px; display: flex; gap: 10px; align-items: center; }
+  #q { background: var(--panel); border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: 15px;
+       padding: 8px 10px; width: 210px; text-transform: uppercase; letter-spacing: 2px; }
+  #q:focus { outline: 1px solid var(--cool); }
+  button { background: var(--panel); border: 1px solid var(--line); color: var(--ink); font: inherit;
+           padding: 8px 12px; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--cool); color: var(--cool); }
+  #rainStats { color: var(--dim); min-width: 260px; }
+  #hint { position: fixed; right: 22px; bottom: 22px; color: #4c556b; text-align: right; }
+  #tip { position: fixed; pointer-events: none; padding: 3px 6px; background: #04060bcc; border: 1px solid var(--line);
+         transform: translate(12px, 12px); display: none; white-space: nowrap; }
+  #tip b { color: var(--cool); font-weight: normal; }
+  #tip span { color: var(--warm); }
+  /* Phones: a smaller card, no hint, and the controls wrap inside the safe area. */
+  @media (max-width: 700px) {
+    #card { left: 16px; top: max(14px, env(safe-area-inset-top)); }
+    #card .num { font-size: 54px; }
+    #card li, #card .miss { font-size: 17px; }
+    #bar { left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+           bottom: max(12px, env(safe-area-inset-bottom)); flex-wrap: wrap; }
+    #q { width: 140px; font-size: 16px; }
+    #rainStats { min-width: 0; flex-basis: 100%; }
+    #hint { display: none; }
+  }
+</style>
+</head>
+<body data-state="loading">
+<div id="city"></div>
+<div id="card" aria-live="polite"></div>
+<div id="status" role="status">Loading the dictionary…</div>
+<div id="bar">
+  <input id="q" maxlength="6" placeholder="word or number" aria-label="Find a word or a number"
+         autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+  <button id="rain" type="button" aria-pressed="false">rain: simulated k6</button>
+  <button id="thunder" type="button" aria-pressed="false">thunder</button>
+  <span id="rainStats" aria-live="off"></span>
+</div>
+<div id="hint">try LADDER · CANDLE · 813358 · 000000<br>drag to pan · right-drag to turn · scroll to zoom · click a building</div>
+<div id="tip"></div>
+
+<!-- three.js comes from the app's own WebJar, never a CDN: the page works with only the app reachable. -->
+<script type="importmap">
+{ "imports": {
+  "three": "/webjars/three/build/three.module.js",
+  "three/addons/": "/webjars/three/examples/jsm/"
+} }
+</script>
+<script type="module" src="/city/main.js"></script>
+</body>
+</html>

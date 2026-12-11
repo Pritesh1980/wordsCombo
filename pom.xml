@@ -78,6 +78,19 @@
             <version>3.2.1</version>
         </dependency>
 
+        <!-- three.js for the city page at /. Spring Boot serves WebJars at /webjars/..., and webjars-locator-lite
+             (version from Boot) lets the page leave the version out of the path, so Dependabot can bump three
+             without touching the page. -->
+        <dependency>
+            <groupId>org.webjars.npm</groupId>
+            <artifactId>three</artifactId>
+            <version>0.187.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.webjars</groupId>
+            <artifactId>webjars-locator-lite</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-devtools</artifactId>
