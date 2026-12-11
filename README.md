@@ -11,12 +11,17 @@ It is a simple app, mostly used so I can test unit testing frameworks, code cove
 A Spring Boot 4 application on Java 21. Build and test with `mvn verify`, run with `mvn spring-boot:run`.
 
 Endpoints (JSON) on port 8080:
+- `GET /`: the city, a three.js page that draws the dictionary as a night city (see The city below).
 - `GET /combo`: health check. 503 if the dictionary didn't load.
 - `GET /readyz` and `/livez`: Kubernetes probes. Readiness is DOWN (503) without a dictionary; liveness
   isn't, since a restart won't fix that.
 - `GET /combo/words/{word}`: e.g. `localhost:8080/combo/words/random` returns `[8,1,4,4,5,3]`
 - `GET /combo/numbers/{number}`: e.g. `localhost:8080/combo/numbers/814453` returns `["RANDOM","RANDEM"]`.
   Words come most common first, then alphabetically where counts tie or a word has none (see Word frequency).
+- `GET /combo/numbers`: every number that has words, each with its words in the same order and their English
+  Wikipedia counts (0 when the frequency list doesn't have the word), e.g.
+  `{"813358":[{"word":"HAMMER","count":30839},{"word":"HUMMER","count":1094},...],...}`. 13,947 numbers, about
+  651 KB, or 139 KB gzipped. Without a dictionary it's `{}`. The city page loads it.
 
 Actuator has its own management port, 8081, so whatever can reach the API (such as `combo-service`) can't
 read it: `/actuator/**` is 404 on 8080. Only health and prometheus are exposed (plus the `/actuator` index):
@@ -31,6 +36,8 @@ Other errors, such as an unknown path (404), still use Spring Boot's default err
 Configuration:
 - `combo.dictionary`: word list to load (default `/usr/share/dict/words`), e.g. `--combo.dictionary=words`
 - `management.server.port`: Actuator's port (default `8081`)
+- `server.compression.enabled=true` (in `application.properties`): responses are gzipped for clients that ask, which
+  matters for `GET /combo/numbers`
 
 Word frequency: `src/main/resources/word-frequency.txt` (in the jar) counts how often each 6-letter word in `words`
 appears in English Wikipedia. It comes from `enwiki-2023-04-13.txt` in
@@ -38,12 +45,39 @@ appears in English Wikipedia. It comes from `enwiki-2023-04-13.txt` in
 copyright (c) 2015 Ilya Semenov; the file's header has the commit, how it was filtered and the full licence.
 If it's missing or unreadable, the app logs an error and number lookups fall back to alphabetical order.
 
+# The city
+`http://localhost:8080/` draws the dictionary as a night city. The million numbers are a 1,000 × 1,000 grid (row is
+the first three digits, column the last three), and each of the 13,947 numbers with words is a building, one storey
+per word. Each storey's six windows spell its word, brighter the more common it is, and each roof shows the number.
+You can fly around with the mouse or touch, click or tap a building to read its words, and type a word or a number
+to fly there. The rain button starts a simulated load test (400 random lookups a second, like k6), with lightning
+on lookups that find three or more words; thunder has its own button.
+
+It's plain ES modules in `src/main/resources/static/` (`index.html`, `city/*.js`), with no build step. three.js
+comes from the `org.webjars.npm:three` WebJar at `/webjars/three/...` (no version in the path, so Dependabot can
+bump it), so the page needs nothing but the app. Lightning flashes at most three times a second (WCAG 2.3.1), and
+not at all if your device asks for reduced motion, which also turns camera flights into cuts.
+
 # Tests
 - `mvn verify`: unit and API tests, plus JaCoCo coverage in `target/site/jacoco/`.
 - `DockerImageIT` runs the real Docker image with Testcontainers (probes, dictionary, user, labels). It needs Docker
   and an image, and is skipped otherwise:
   `docker build -t combo:local . && mvn test-compile failsafe:integration-test failsafe:verify -Dcombo.image=combo:local`.
-  CI runs it against the image it then publishes.
+  CI runs it against the image it then publishes, together with `CityPageIT` (`-Pbrowser-tests`).
+- `CityPageIT` drives the city page in headless Chromium with [Playwright](https://playwright.dev/java/): it loads
+  and draws 13,947 buildings with no console errors, search agrees with the API (TABLET is 012250), the error and
+  no-dictionary messages, the phone layout, the rain and the flash limit. It also unit-tests the page's modules by
+  importing them into the page, so there's no Node. Playwright's driver jar is 220 MB, so the test and the
+  dependency are in the `browser-tests` Maven profile, and `mvn verify`, the Dockerfile and the other CI jobs never
+  download it. Install Chromium once, then run it against a running app or against the image:
+  ```
+  mvn -Pbrowser-tests test-compile exec:java -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.classpathScope=test -Dexec.args="install chromium"
+  mvn -Pbrowser-tests test-compile failsafe:integration-test failsafe:verify -Dit.test=CityPageIT -Dcombo.url=http://localhost:8080
+  mvn -Pbrowser-tests test-compile failsafe:integration-test failsafe:verify -Dcombo.image=combo:local
+  ```
+  With `-Dcombo.url`, run `mvn process-resources` after editing the page so the app serves the new files; the
+  no-dictionary test needs `-Dcombo.image`. The last command runs `DockerImageIT` too, as CI does. A failing test
+  saves a screenshot as `target/city-page-<test>.png`, which CI attaches to the run.
 - `k8s/kind-test.sh IMAGE` deploys `k8s/` to a [kind](https://kind.sigs.k8s.io/) cluster running `IMAGE` instead of
   the published `:latest`, then checks the rollout (probes, `runAsNonRoot`), a number lookup through
   `combo-service`, that the service doesn't expose `/actuator/prometheus`, and that the pod serves it where its
