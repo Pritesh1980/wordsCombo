@@ -1,15 +1,15 @@
 # Builds and tests on Java 21, runs SonarQube Cloud analysis, runs PIT mutation testing, and builds the
 # Docker image, tests it with Testcontainers, on a kind cluster and under load (k6), and publishes it to
-# GitHub Container Registry on master.
+# GitHub Container Registry on main.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/building-and-testing-java-with-maven
 
 name: Java CI with Maven
 
 on:
   push:
-    branches: [ master ]
+    branches: [ main ]
   pull_request:
-    branches: [ master ]
+    branches: [ main ]
 
 jobs:
   build:
@@ -108,7 +108,7 @@ jobs:
 
   # Builds the image the way the deploy pipelines do, then tests that image with DockerImageIT
   # (Testcontainers: probes, dictionary, user, labels), by deploying k8s/ to a kind cluster, and with a k6
-  # load test. On master, pushes that same tested image to ghcr.io/pritesh1980/wordscombo. Pull requests
+  # load test. On main, pushes that same tested image to ghcr.io/pritesh1980/wordscombo. Pull requests
   # never push.
   docker:
 
@@ -221,7 +221,7 @@ jobs:
         print("\n" + ("Thresholds crossed: " + ", ".join(crossed) if crossed else "All thresholds passed."))
         EOF
     - name: Publish to GitHub Container Registry
-      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       env:
         REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |

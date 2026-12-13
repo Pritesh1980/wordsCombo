@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: combo
-          # Published by CI on every master build. With :latest, Kubernetes pulls on every pod start
+          # Published by CI on every main build. With :latest, Kubernetes pulls on every pod start
           # (imagePullPolicy defaults to Always), so pods run the newest build. For a fixed rollout,
           # use a sha-<commit> tag; for a local build, see the README.
           image: ghcr.io/pritesh1980/wordscombo:latest
