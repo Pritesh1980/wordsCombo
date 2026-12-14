@@ -1,4 +1,4 @@
-[![Build Status](https://pritesh1980.visualstudio.com/WordsCombo/_apis/build/status/Pritesh1980.wordsCombo?branchName=master)](https://pritesh1980.visualstudio.com/WordsCombo/_build/latest?definitionId=1&branchName=master)
+[![Build Status](https://pritesh1980.visualstudio.com/WordsCombo/_apis/build/status/Pritesh1980.wordsCombo?branchName=main)](https://pritesh1980.visualstudio.com/WordsCombo/_build/latest?definitionId=1&branchName=main)
 # wordsCombo
 Word Combination Generator
 
@@ -106,7 +106,7 @@ Usage:
 - Build: `docker build -t combo:0.0.3 .`
 - Run: `docker run -p 8080:8080 combo:0.0.3` (add `-p 8081:8081` for Actuator's metrics)
 
-CI publishes every `master` build to GitHub Container Registry, tagged `sha-<short commit>` and `latest`:
+CI publishes every `main` build to GitHub Container Registry, tagged `sha-<short commit>` and `latest`:
 - `docker run -p 8080:8080 ghcr.io/pritesh1980/wordscombo:latest`
 
 # Swagger
