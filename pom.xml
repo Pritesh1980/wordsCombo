@@ -13,7 +13,9 @@
 
     <groupId>cloud.mistry.wordscombo</groupId>
     <artifactId>wordsCombo</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <!-- ${revision} is Maven's settable version: a release build passes -Drevision=1.2.3 (CI does, from a
+         v1.2.3 tag); every other build uses the default below. -->
+    <version>${revision}</version>
     <packaging>jar</packaging>
 
     <licenses>
@@ -25,6 +27,9 @@
     </licenses>
 
     <properties>
+        <revision>1.0-SNAPSHOT</revision>
+        <!-- The commit this build is of, for /actuator/info. The Dockerfile passes CI's -Dcombo.commit. -->
+        <combo.commit>unknown</combo.commit>
         <!-- Spring Boot's parent turns this into maven.compiler.release. -->
         <java.version>21</java.version>
         <!-- For the browser-tests profile. CI caches Chromium under this version, since each Playwright release
@@ -216,6 +221,22 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <executions>
+                    <!-- META-INF/build-info.properties: the version and the commit, which /actuator/info reports
+                         on the management port. No time: the build is reproducible, so it would always say
+                         1980-02-01 (the jar's fixed entry date). -->
+                    <execution>
+                        <goals>
+                            <goal>build-info</goal>
+                        </goals>
+                        <configuration>
+                            <time>off</time>
+                            <additionalProperties>
+                                <commit>${combo.commit}</commit>
+                            </additionalProperties>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
