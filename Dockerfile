@@ -15,9 +15,11 @@ RUN mvn -B package
 FROM eclipse-temurin:21-jre-alpine
 
 # The source label links the image published to ghcr.io to this repo (its package page, and the
-# permissions CI's token gets to push it). CI adds org.opencontainers.image.revision.
+# permissions CI's token gets to push it). CI adds org.opencontainers.image.revision. The licenses label
+# is the SPDX id of the repo's LICENSE; the JRE and Alpine packages in the image keep their own.
 LABEL org.opencontainers.image.source="https://github.com/Pritesh1980/wordsCombo" \
-      org.opencontainers.image.description="WordsCombo: 6-letter words to 6-digit number patterns and back"
+      org.opencontainers.image.description="WordsCombo: 6-letter words to 6-digit number patterns and back" \
+      org.opencontainers.image.licenses="Apache-2.0"
 
 # Number lookups read this file (the combo.dictionary property defaults to it).
 COPY words /usr/share/dict/words
