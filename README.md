@@ -40,6 +40,11 @@ Configuration:
 - `server.compression.enabled=true` (in `application.properties`): responses of 2 KB or more are gzipped for clients
   that ask, which matters for `GET /combo/numbers`. Lookups are smaller, so they're unchanged. The management port
   gets the same setting, so `/actuator/prometheus` is gzipped for scrapers that ask
+- `spring.web.resources.cache.*` (in `application.properties`): static files (the city page, three.js, Swagger UI)
+  are sent with `Cache-Control: no-cache` and a weak `ETag` from their content (`StaticFiles`), so browsers revalidate
+  each time and get a 304 until a file changes. There's no `Last-Modified`: the jar dates every file 1980-02-01, so a
+  date can't say a file changed, and browsers used to keep the old page after a deploy. The ETag is weak because
+  Tomcat won't gzip a response with a strong one
 
 Word frequency: `src/main/resources/word-frequency.txt` (in the jar) counts how often each 6-letter word in `words`
 appears in English Wikipedia. It comes from `enwiki-2023-04-13.txt` in

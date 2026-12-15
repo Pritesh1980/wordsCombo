@@ -11,6 +11,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 
 import static cloud.mistry.combo.ComboImage.IMAGE;
 import static cloud.mistry.combo.ComboImage.MANAGEMENT_PORT;
@@ -23,7 +24,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /**
  * Runs the real Docker image and calls it over HTTP, as a deployment would. This checks what only the
  * image can get wrong: the bundled dictionary, the user it runs as, its labels, the probes (/livez and
- * /readyz on 8080), and the metrics on the management port (8081) only.
+ * /readyz on 8080), the metrics on the management port (8081) only, how browsers revalidate the page (the
+ * jar's file dates), and the log format.
  * <p>
  * It tests a given image rather than building one, so CI tests the exact image it publishes. Locally:
  * <pre>
@@ -107,6 +109,32 @@ class DockerImageIT
     {
         assertEquals("https://github.com/Pritesh1980/wordsCombo",
                 combo.getContainerInfo().getConfig().getLabels().get("org.opencontainers.image.source"));
+    }
+
+    /**
+     * The jar dates every file 1980-02-01, so a browser holding a copy from any release asks "changed since
+     * 1980?". Answering by date would always say no, and the browser would keep the old page after a deploy.
+     */
+    @Test
+    void pageIsSentAgainToABrowserHoldingAnOldCopy() throws Exception
+    {
+        for( String path : List.of("/", "/city/main.js", "/webjars/three/build/three.module.js") )
+        {
+            URI uri = URI.create("http://" + combo.getHost() + ":" + combo.getMappedPort(SERVER_PORT) + path);
+            HttpResponse<String> response = HTTP.send(
+                    HttpRequest.newBuilder(uri).header("If-Modified-Since", "Fri, 01 Feb 1980 00:00:00 GMT").build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode(), path);
+            assertEquals("no-cache", response.headers().firstValue("Cache-Control").orElse(""), path);
+            assertTrue(response.headers().firstValue("ETag").isPresent(), path + " has no ETag");
+        }
+    }
+
+    /** Every log line starts with its level, so tools that read the log line by line can parse each one. */
+    @Test
+    void logLinesStartWithTheirLevel()
+    {
+        assertEquals(List.of(), combo.getLogs().lines().filter(line -> line.startsWith(" [")).toList());
     }
 
     @Test

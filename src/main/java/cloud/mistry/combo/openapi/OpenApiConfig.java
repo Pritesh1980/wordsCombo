@@ -2,12 +2,12 @@ package cloud.mistry.combo.openapi;
 
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
-import io.swagger.v3.oas.models.info.License;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Title and licence for the generated OpenAPI docs, served at /v3/api-docs with Swagger UI at /swagger-ui.html.
+ * Title and description for the generated OpenAPI docs, served at /v3/api-docs with Swagger UI at /swagger-ui.html.
+ * No licence: the repo doesn't have one, so the docs mustn't grant one.
  */
 @Configuration
 public class OpenApiConfig
@@ -16,11 +16,8 @@ public class OpenApiConfig
     public OpenAPI wordsComboApi()
     {
         return new OpenAPI().info(new Info()
-                .title("Spring Boot REST API")
-                .description("Words Combo REST API")
-                .version("1.0.0")
-                .license(new License()
-                        .name("Apache 2.0")
-                        .url("https://www.apache.org/licenses/LICENSE-2.0.html")));
+                .title("WordsCombo API")
+                .description("6-letter words to 6-digit number patterns and back")
+                .version("1.0.0"));
     }
 }

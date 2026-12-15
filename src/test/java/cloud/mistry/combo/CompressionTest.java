@@ -54,6 +54,30 @@ class CompressionTest
         assertEquals(304, again.statusCode());
     }
 
+    /**
+     * three.core.js is 1.47 MB, or 292 KB gzipped. Tomcat won't compress a response with a strong ETag, so
+     * static files must keep a weak one (StaticFiles).
+     */
+    @Test
+    void staticFilesAreGzippedWhenAsked() throws Exception
+    {
+        HttpResponse<String> response = get(port, "/webjars/three/build/three.core.js", "Accept-Encoding", "gzip");
+
+        assertEquals(200, response.statusCode());
+        assertEquals(Optional.of("gzip"), response.headers().firstValue("Content-Encoding"));
+    }
+
+    /** A browser checking its gzipped copy of the page gets a 304, as for GET /combo/numbers. */
+    @Test
+    void gzippedStaticFileRevalidates() throws Exception
+    {
+        String etag = get(port, "/city/main.js", "Accept-Encoding", "gzip").headers().firstValue("ETag").orElseThrow();
+
+        HttpResponse<String> again = get(port, "/city/main.js", "Accept-Encoding", "gzip", "If-None-Match", etag);
+
+        assertEquals(304, again.statusCode());
+    }
+
     @Test
     void notGzippedUnlessAsked() throws Exception
     {
