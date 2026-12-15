@@ -91,9 +91,12 @@ tallest tower.
   no-dictionary test needs `-Dcombo.image`. The last command runs `DockerImageIT` too, as CI does. A failing test
   saves a screenshot as `target/city-page-<test>.png`, which CI attaches to the run.
 - `k8s/kind-test.sh IMAGE` deploys `k8s/` to a [kind](https://kind.sigs.k8s.io/) cluster running `IMAGE` instead of
-  the published `:latest`, then checks the rollout (probes, `runAsNonRoot`), a number lookup through
-  `combo-service`, that the service doesn't expose `/actuator/prometheus`, and that the pod serves it where its
-  `prometheus.io/*` annotations say. It only uses the kind cluster's kubectl context, never your current one:
+  the published `:latest`, in its own namespace that enforces Pod Security "restricted". It checks the rollout
+  (probes, at least two ready pods), that `combo-pdb` lets a drain take one pod at a time, that each pod's root
+  filesystem is read-only with `/tmp` writable and no service account token, a number lookup through
+  `combo-service`, that the service doesn't expose `/actuator/prometheus`, that the pod serves it where its
+  `prometheus.io/*` annotations say, and that the heap is sized from the memory limit. It only uses the kind
+  cluster's kubectl context, never your current one:
   `docker build -t combo:local . && kind create cluster && k8s/kind-test.sh combo:local`.
   CI runs it after `DockerImageIT`.
 - `k6/load-test.js` is a [k6](https://grafana.com/docs/k6/) HTTP load test: 30 s ramping to 500 requests/s of random
@@ -129,27 +132,36 @@ OpenAPI docs via springdoc.
 - http://localhost:8080/v3/api-docs
 
 # Kubernetes
-Kubernetes deployment and service configurations are in the k8s folder. The deployment runs the
-published `ghcr.io/pritesh1980/wordscombo:latest`. To run a local build instead (e.g. Docker Desktop's
-cluster), apply it and then `kubectl set image deployment/combo-deploy combo=combo:0.0.3`.
-The probes use `/readyz` and `/livez` on the API's port. `combo-service` only exposes the API, so Prometheus
-scrapes each pod's port 8081; the pod's `prometheus.io/*` annotations say where, for setups that use them.
-CI deploys both files to a kind cluster before publishing an image (`k8s/kind-test.sh`, see Tests).
+The k8s folder has the deployment, `combo-service` and a disruption budget. The deployment runs two pods of the
+published `ghcr.io/pritesh1980/wordscombo:latest`:
+- **Probes:** `/readyz` and `/livez` on the API's port, after a startup probe that allows 3 minutes on a slow node.
+- **Resources:** 512 MiB of memory (request and limit; the JVM's heap is 70% of it) and half a CPU requested,
+  with no CPU limit.
+- **Security:** it meets Pod Security "restricted": non-root, no capabilities, the default seccomp filter,
+  a read-only root filesystem with `/tmp` on an `emptyDir`, and no service account token.
+- **Availability:** `pdb.yml` keeps one pod serving through node drains; rollouts start a new pod before stopping
+  an old one.
+
+`combo-service` only exposes the API, so Prometheus scrapes each pod's port 8081; the pod's `prometheus.io/*`
+annotations say where, for setups that use them. CI deploys all three files to a kind cluster before publishing an
+image (`k8s/kind-test.sh`, see Tests).
+
+To run a local build instead (e.g. Docker Desktop's cluster, which sees your images; for kind, first
+`kind load docker-image combo:0.0.3`), change the pull policy too: with `:latest` it defaulted to `Always`, which
+would look for `combo:0.0.3` on Docker Hub:
+`kubectl patch deployment combo-deploy -p '{"spec":{"template":{"spec":{"containers":[{"name":"combo","image":"combo:0.0.3","imagePullPolicy":"IfNotPresent"}]}}}}'`
 
 Usage examples:
-- `kubectl get pods`
-- `kubectl apply -f deployment.yml`
+- `kubectl apply -f k8s/`
 - `kubectl get pods`
 - `kubectl get deployments`
 - `kubectl describe deployment combo-deploy`
-- `kubectl scale --replicas=2 deployment/combo-deploy`
-- `kubectl describe deployment combo-deploy`
-- `kubectl create -f service.yml`
+- `kubectl scale --replicas=3 deployment/combo-deploy`
+- `kubectl get poddisruptionbudget combo-pdb`
 - `kubectl get services`
 - `kubectl port-forward service/combo-service 8080:80`
 - `kubectl port-forward deployment/combo-deploy 8081` (Actuator, on one pod)
-- `kubectl delete deployment combo-deploy`
-- `kubectl delete service combo-service`
+- `kubectl delete -f k8s/`
 
 # Licence
 Copyright 2020–2026 Pritesh. Licensed under the [Apache License, Version 2.0](LICENSE).

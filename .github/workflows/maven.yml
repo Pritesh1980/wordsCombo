@@ -210,9 +210,10 @@ jobs:
       uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1.14.0
       with:
         cluster_name: kind
-    # Deploys k8s/deployment.yml and service.yml running this image (not the published :latest), then
-    # checks the rollout (probes, runAsNonRoot), a number lookup through combo-service, that the service
-    # doesn't expose /actuator/prometheus, and that the pod serves it on its management port.
+    # Deploys k8s/ running this image (not the published :latest) in a namespace that enforces Pod Security
+    # "restricted", then checks the rollout (probes, two ready pods), the disruption budget, a read-only root
+    # filesystem, no service account token, a number lookup through combo-service, that the service doesn't
+    # expose /actuator/prometheus, that the pod serves it on its management port, and the heap size.
     - name: Test the k8s manifests
       run: k8s/kind-test.sh wordscombo:ci
     # Pinned so a new k6 release can't change how the thresholds behave; Dependabot doesn't bump the k6 version.
