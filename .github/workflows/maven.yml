@@ -1,6 +1,7 @@
 # Builds and tests on Java 21, runs SonarQube Cloud analysis, runs PIT mutation testing, and builds the
-# Docker image, tests it with Testcontainers, on a kind cluster and under load (k6). On main, once the
-# build and image tests pass, the publish job pushes that image to GitHub Container Registry.
+# Docker image, tests it with Testcontainers, on a kind cluster and under load (k6). On main and on
+# release tags, once the build and image tests pass, the publish job pushes that image to GitHub
+# Container Registry with signed provenance and an SBOM; a release tag also gets a GitHub release.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/building-and-testing-java-with-maven
 
 name: Java CI with Maven
@@ -8,6 +9,8 @@ name: Java CI with Maven
 on:
   push:
     branches: [ main ]
+    # A release: push a tag v1.2.3 on a commit of main, and CI publishes image 1.2.3 and a GitHub release.
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   # A weekly rebuild of main, so the published image gets Alpine and JRE fixes even when nothing is
@@ -17,7 +20,8 @@ on:
   # The same rebuild on demand (Actions → Java CI with Maven → Run workflow), e.g. for a new CVE.
   workflow_dispatch:
 
-# Every job's token is read-only unless the job asks for more. Only publish does (packages: write).
+# Every job's token is read-only unless the job asks for more. Only publish (packages and attestations)
+# and release (contents, to create the release) do.
 permissions:
   contents: read
 
@@ -65,18 +69,19 @@ jobs:
     # CI-based analysis: Automatic Analysis must stay OFF in SonarQube Cloud
     # (Administration → Analysis Method) or this step errors out.
     # The token is in this step's environment only, so the tests and plugins in "Build and test" never see it.
+    # Not on release tags: their commit was analysed on main, and a tag would show up as a new branch.
     - name: SonarQube Cloud scan
-      if: env.HAS_SONAR_TOKEN == 'true'
+      if: env.HAS_SONAR_TOKEN == 'true' && !startsWith(github.ref, 'refs/tags/')
       env:
         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       run: mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar --file pom.xml
 
   # Mutation testing with PIT: a report, not a gate. The score and any surviving mutants go in the
   # job summary; the full HTML report is attached to the run as the pit-report artifact. Not on the
-  # weekly rebuild, which changes no code.
+  # weekly rebuild or a release tag, which change no code.
   mutation:
 
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -140,12 +145,36 @@ jobs:
     timeout-minutes: 20
     outputs:
       image-id: ${{ steps.save.outputs.image-id }}
+      version: ${{ steps.version.outputs.version }}
 
     steps:
     - name: Check out repository
       uses: actions/checkout@v7
       with:
         persist-credentials: false
+    # A tag v1.2.3 builds release 1.2.3, which the jar's build info and the image's version label carry.
+    # Any other build keeps pom.xml's snapshot version and gets no version label.
+    - name: Work out the version
+      id: version
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        if [[ $GITHUB_REF == refs/tags/v* ]]; then
+          version=${GITHUB_REF_NAME#v}
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::A release tag looks like v1.2.3, not $GITHUB_REF_NAME"
+            exit 1
+          fi
+          # Only code that reached main through its checks: a tag on a branch's commit would publish code
+          # no PR has passed. "identical" or "behind" means main already contains this commit.
+          on_main=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          if [ "$on_main" != identical ] && [ "$on_main" != behind ]; then
+            echo "::error::$GITHUB_REF_NAME is on $GITHUB_SHA, which isn't on main ($on_main)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "label=org.opencontainers.image.version=$version" >> "$GITHUB_OUTPUT"
+        fi
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
     # Layers are kept in the GitHub Actions cache between runs, so the Dockerfile's Maven dependency
@@ -156,8 +185,12 @@ jobs:
         context: .
         load: true
         tags: wordscombo:ci
-        # The revision label lets anyone trace a published image back to its commit.
-        labels: org.opencontainers.image.revision=${{ github.sha }}
+        # The commit goes into the jar's build info and the revision label (the Dockerfile sets both), so
+        # anyone can trace a published image or a running pod back to its commit.
+        build-args: |
+          REVISION=${{ github.sha }}
+          VERSION=${{ steps.version.outputs.version }}
+        labels: ${{ steps.version.outputs.label }}
         # Every branch reads main's layers, but only main writes them: each PR used to write 0.7–1.5 GB,
         # which pushed the repo past its 10 GB cache quota and evicted main's layers.
         cache-from: type=gha
@@ -251,6 +284,23 @@ jobs:
         crossed = [f"`{metric}` {rule}" for metric, v in m.items() for rule, bad in v.get("thresholds", {}).items() if bad]
         print("\n" + ("Thresholds crossed: " + ", ".join(crossed) if crossed else "All thresholds passed."))
         EOF
+    # What's in the tested image: Alpine's packages, the JRE and every jar inside combo.jar, as SPDX JSON.
+    # The publish job attaches it to the published image as a signed attestation; a release attaches it too.
+    - name: List the image's contents (SBOM)
+      uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      with:
+        image: wordscombo:ci
+        format: spdx-json
+        output-file: sbom.spdx.json
+        upload-artifact: false
+        upload-release-assets: false
+    - name: Upload the SBOM
+      uses: actions/upload-artifact@v7
+      with:
+        name: sbom
+        path: sbom.spdx.json
+        retention-days: 1
+        if-no-files-found: error
     # Only reached when every test above passed. The ID lets publish check it got this exact image.
     - name: Save the tested image
       id: save
@@ -265,8 +315,9 @@ jobs:
         retention-days: 1
         if-no-files-found: error
 
-  # The only job whose token can write packages, and it runs no build tools or third-party actions: it
-  # loads the image the docker job tested and, on main, pushes it to ghcr.io/pritesh1980/wordscombo.
+  # The only job whose token can write packages or sign attestations, and it runs no build tools or
+  # third-party actions: it loads the image the docker job tested and, on main or a release tag, pushes it
+  # to ghcr.io/pritesh1980/wordscombo, then attaches signed build provenance and the SBOM to it.
   # needs: a red build or image test means nothing is published. On a PR it stops before logging in,
   # so every PR checks the hand-over too.
   publish:
@@ -276,12 +327,24 @@ jobs:
     timeout-minutes: 10
     permissions:
       packages: write
+      # Signing (Sigstore, through GitHub's OIDC token) and storing the attestations.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
 
     steps:
     - name: Download the tested image
       uses: actions/download-artifact@v8
       with:
         name: image
+    - name: Download its SBOM
+      uses: actions/download-artifact@v8
+      with:
+        name: sbom
     - name: Load the tested image
       env:
         TESTED_ID: ${{ needs.docker.outputs.image-id }}
@@ -294,26 +357,82 @@ jobs:
         fi
         echo "Image \`$loaded\` passed the build and image tests." >> "$GITHUB_STEP_SUMMARY"
     - name: Publish to GitHub Container Registry
-      if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      id: push
+      if: env.PUBLISH == 'true'
       # bash adds pipefail, so a failed push fails the step despite the tee.
       shell: bash
       env:
         REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        VERSION: ${{ needs.docker.outputs.version }}
       run: |
         # Registry names must be lowercase; the repo is Pritesh1980/wordsCombo.
         image="ghcr.io/${GITHUB_REPOSITORY,,}"
-        # A sha- tag never moves: a push publishes sha-<commit>; a weekly or manual rebuild of that
-        # commit publishes sha-<commit>-<date>. latest always follows.
-        if [ "$GITHUB_EVENT_NAME" = push ]; then
-          tag="sha-${GITHUB_SHA::7}"
+        # Only latest moves. A release publishes its version, and leaves latest to main. A push to main
+        # publishes sha-<commit>; a weekly or manual rebuild of that commit publishes sha-<commit>-<date>.
+        if [ -n "$VERSION" ]; then
+          tags="$VERSION"
+        elif [ "$GITHUB_EVENT_NAME" = push ]; then
+          tags="sha-${GITHUB_SHA::7} latest"
         else
-          tag="sha-${GITHUB_SHA::7}-$(date -u +%Y%m%d)"
+          tags="sha-${GITHUB_SHA::7}-$(date -u +%Y%m%d) latest"
         fi
         echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-        for t in "$tag" latest; do
+        for t in $tags; do
           docker tag wordscombo:ci "$image:$t"
           docker push "$image:$t" | tee -a push.log
         done
-        # For the summary only: a push that printed no digest has still succeeded.
+        # The attestations name the image by this digest.
         digest=$(grep -o 'digest: sha256:[0-9a-f]*' push.log | tail -1 | cut -d' ' -f2 || true)
-        echo "Published \`$image:$tag\` and \`$image:latest\` (\`$digest\`)." >> "$GITHUB_STEP_SUMMARY"
+        if ! [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          echo "::error::docker push printed no digest to attest"
+          exit 1
+        fi
+        first=${tags%% *}
+        {
+          echo "name=$image"
+          echo "digest=$digest"
+          echo "image=$image:$first@$digest"
+        } >> "$GITHUB_OUTPUT"
+        echo "Published \`$image\` as ${tags// /, } (\`$digest\`)." >> "$GITHUB_STEP_SUMMARY"
+    # Signed statements, stored with the image in the registry, that anyone can check with
+    # gh attestation verify oci://ghcr.io/pritesh1980/wordscombo:<tag> --owner Pritesh1980
+    # Provenance: this repo's workflow built the image from this commit. SBOM: what's in it.
+    - name: Attest build provenance
+      if: env.PUBLISH == 'true'
+      uses: actions/attest@v4
+      with:
+        subject-name: ${{ steps.push.outputs.name }}
+        subject-digest: ${{ steps.push.outputs.digest }}
+        push-to-registry: true
+    - name: Attest the SBOM
+      if: env.PUBLISH == 'true'
+      uses: actions/attest@v4
+      with:
+        subject-name: ${{ steps.push.outputs.name }}
+        subject-digest: ${{ steps.push.outputs.digest }}
+        sbom-path: sbom.spdx.json
+        push-to-registry: true
+
+  # A release tag v1.2.3 also gets a GitHub release: notes generated from the PRs since the last release,
+  # the image reference with its digest, and the SBOM.
+  release:
+
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ publish ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download the SBOM
+      uses: actions/download-artifact@v8
+      with:
+        name: sbom
+    - name: Create the GitHub release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        IMAGE: ${{ needs.publish.outputs.image }}
+      run: |
+        gh release create "$GITHUB_REF_NAME" sbom.spdx.json --repo "$GITHUB_REPOSITORY" --verify-tag \
+          --generate-notes --notes "Image: \`$IMAGE\`"

@@ -9,14 +9,19 @@ RUN mvn -B dependency:go-offline
 COPY src src
 # The unit tests read the repo's dictionary.
 COPY words words
-RUN mvn -B package
+# What /actuator/info reports: CI passes the commit, and a release's version from its v1.2.3 tag. Without
+# them the jar says pom.xml's version and commit "unknown". Declared here, after the dependency layer, so
+# a new commit doesn't redo the downloads.
+ARG VERSION
+ARG REVISION=unknown
+RUN mvn -B package ${VERSION:+-Drevision=$VERSION} -Dcombo.commit="$REVISION"
 
 # Runtime stage: JRE only. Named so CI's weekly rebuild can skip the cache for this stage alone.
 FROM eclipse-temurin:21-jre-alpine AS runtime
 
 # The source label links the image published to ghcr.io to this repo (its package page, and the
-# permissions CI's token gets to push it). CI adds org.opencontainers.image.revision. The licenses label
-# is the SPDX id of the repo's LICENSE; the JRE and Alpine packages in the image keep their own.
+# permissions CI's token gets to push it). The licenses label is the SPDX id of the repo's LICENSE; the
+# JRE and Alpine packages in the image keep their own. CI adds org.opencontainers.image.version to releases.
 LABEL org.opencontainers.image.source="https://github.com/Pritesh1980/wordsCombo" \
       org.opencontainers.image.description="WordsCombo: 6-letter words to 6-digit number patterns and back" \
       org.opencontainers.image.licenses="Apache-2.0"
@@ -28,7 +33,13 @@ RUN apk upgrade --no-cache && adduser -D -H -u 10001 combo
 
 # Number lookups read this file (the combo.dictionary property defaults to it).
 COPY words /usr/share/dict/words
-COPY --from=build /build/target/wordsCombo-1.0-SNAPSHOT.jar /app/combo.jar
+# The jar is named after the version, which a release sets.
+COPY --from=build /build/target/wordsCombo-*.jar /app/combo.jar
+
+# The commit, as in the jar's build info. Declared after the RUN above, which would otherwise rerun apk
+# upgrade for every commit (an ARG counts as part of each later RUN's cache key).
+ARG REVISION=unknown
+LABEL org.opencontainers.image.revision="$REVISION"
 
 USER 10001
 

@@ -45,7 +45,8 @@ spec:
         - name: combo
           # Published by CI on every main build. With :latest, Kubernetes pulls on every pod start
           # (imagePullPolicy defaults to Always), so pods run the newest build. For a fixed rollout,
-          # use a sha-<commit> tag; for a local build, see the README.
+          # use a release's version (e.g. 1.2.0, see the README) or a sha-<commit> tag; for a local
+          # build, see the README.
           image: ghcr.io/pritesh1980/wordscombo:latest
           ports:
             - name: http

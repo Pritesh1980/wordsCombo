@@ -26,8 +26,11 @@ Endpoints (JSON) on port 8080:
   so a browser keeps its copy and gets a 304 while the list is unchanged.
 
 Actuator has its own management port, 8081, so whatever can reach the API (such as `combo-service`) can't
-read it: `/actuator/**` is 404 on 8080. Only health and prometheus are exposed (plus the `/actuator` index):
+read it: `/actuator/**` is 404 on 8080. Only health, prometheus and info are exposed (plus the `/actuator` index):
 - `GET /actuator/prometheus`: metrics for Prometheus.
+- `GET /actuator/info`: which build this is, e.g. `{"build":{"version":"1.2.0","commit":"108d743e…",…}}`. The commit
+  is the one CI built the image from (the image's `org.opencontainers.image.revision` label says the same); a local
+  build says `unknown`, and anything but a release has pom.xml's snapshot version.
 - `GET /actuator/health/readiness` and `/liveness`: the same probes. The root `/actuator/health` is DOWN without
   a dictionary too, so don't use it for liveness checks.
 
@@ -125,6 +128,18 @@ it as `sha-<short commit>-<date>` and `latest`. A `sha-` tag never moves.
 Only CI's publish job can push the image. It runs after the build and image tests, takes the tested image from the
 docker job, and runs no build tools; every other job's token is read-only. Runs on `main` take turns, so `latest`
 can't move back to an older commit.
+
+Every published image carries two signed attestations: build provenance (this repo's workflow built it from that
+commit) and an SBOM (SPDX: Alpine's packages, the JRE and every jar in the app). To check them:
+`gh attestation verify oci://ghcr.io/pritesh1980/wordscombo:latest --owner Pritesh1980`.
+
+# Releases
+Push a tag `vX.Y.Z` on a commit of `main` (`git tag v1.2.0 && git push origin v1.2.0`). CI builds that commit as
+version `X.Y.Z` (in the jar, `/actuator/info` and the image's `org.opencontainers.image.version` label), runs every
+test as for `main`, publishes `ghcr.io/pritesh1980/wordscombo:X.Y.Z` with its attestations, and creates a GitHub
+release with notes from the merged PRs, the image's digest and the SBOM. A release doesn't move `latest`, which
+follows `main`. To run a release, deploy its version (or its digest) rather than `latest`, so every pod runs the same
+build and `kubectl rollout undo` has a version to go back to.
 
 # Swagger
 OpenAPI docs via springdoc.

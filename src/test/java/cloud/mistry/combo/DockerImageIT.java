@@ -5,6 +5,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.lifecycle.Startables;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.URI;
@@ -12,6 +14,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.Map;
 
 import static cloud.mistry.combo.ComboImage.IMAGE;
 import static cloud.mistry.combo.ComboImage.MANAGEMENT_PORT;
@@ -109,6 +112,25 @@ class DockerImageIT
     {
         assertEquals("https://github.com/Pritesh1980/wordsCombo",
                 combo.getContainerInfo().getConfig().getLabels().get("org.opencontainers.image.source"));
+    }
+
+    /**
+     * The running app and the image's labels agree on which build this is: /actuator/info's commit is the
+     * revision label (CI passes both from one build argument). A release image's version label is the app's
+     * version; any other image has no version label and runs a snapshot.
+     */
+    @Test
+    void infoAgreesWithTheImageLabels() throws Exception
+    {
+        HttpResponse<String> response = get(combo, MANAGEMENT_PORT, "/actuator/info");
+        assertEquals(200, response.statusCode());
+        JsonNode build = JsonMapper.builder().build().readTree(response.body()).path("build");
+        Map<String, String> labels = combo.getContainerInfo().getConfig().getLabels();
+        assertEquals(labels.get("org.opencontainers.image.revision"), build.path("commit").asString());
+        String version = build.path("version").asString();
+        String versionLabel = labels.get("org.opencontainers.image.version");
+        if( versionLabel == null ) assertTrue(version.endsWith("-SNAPSHOT"), "unlabelled image runs " + version);
+        else assertEquals(versionLabel, version);
     }
 
     /** Scanners and registries read the licence from this label (an SPDX id). */

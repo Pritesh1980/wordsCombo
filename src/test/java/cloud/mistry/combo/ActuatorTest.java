@@ -7,6 +7,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.http.HttpResponse;
 
@@ -69,16 +71,32 @@ class ActuatorTest
         assertEquals(200, get(managementPort, "/actuator/health/liveness").statusCode());
     }
 
-    /** Whatever can reach the API (combo-service, a load balancer) can't read metrics or health details. */
+    /**
+     * Which build this is: the version (pom.xml's, or a release's from its v1.2.3 tag) and the commit, which CI
+     * passes to the image build (whose Maven build runs these tests too). Built without one, it's "unknown".
+     * DockerImageIT checks the image's commit is the one in its revision label.
+     */
+    @Test
+    void infoSaysWhichBuildThisIs() throws Exception
+    {
+        HttpResponse<String> response = get(managementPort, "/actuator/info");
+        assertEquals(200, response.statusCode());
+        JsonNode build = JsonMapper.builder().build().readTree(response.body()).path("build");
+        assertTrue(build.path("version").asString().matches("\\d+\\.\\d+.*"), "version: " + build.path("version"));
+        assertTrue(build.path("commit").asString().matches("unknown|[0-9a-f]{40}"), "commit: " + build.path("commit"));
+    }
+
+    /** Whatever can reach the API (combo-service, a load balancer) can't read metrics, health details or build info. */
     @ParameterizedTest
-    @ValueSource(strings = {"/actuator", "/actuator/prometheus", "/actuator/health", "/actuator/health/readiness"})
+    @ValueSource(strings = {"/actuator", "/actuator/prometheus", "/actuator/health", "/actuator/health/readiness",
+                            "/actuator/info"})
     void actuatorIsNotOnServerPort(String path) throws Exception
     {
         assertEquals(404, get(serverPort, path).statusCode());
     }
 
     /**
-     * Only health and prometheus are exposed. These leak configuration or memory (env, heapdump...),
+     * Only health, prometheus and info are exposed. These leak configuration or memory (env, heapdump...),
      * or change behaviour (loggers accepts POST to set log levels, so DEBUG would log user input).
      */
     @ParameterizedTest
