@@ -2,7 +2,8 @@
 # skipped because Dependabot PRs don't get repo secrets.
 #
 # No docker entry: the Dockerfile uses floating tags (maven:3-eclipse-temurin-21,
-# eclipse-temurin:21-jre-alpine), so every image build already pulls the latest Java 21 patch.
+# eclipse-temurin:21-jre-alpine), so every image build already pulls the latest Java 21 patch, and CI
+# rebuilds main every week.
 # Dependabot would only ever offer a jump to a newer Java major, which belongs with java.version in pom.xml.
 version: 2
 updates:

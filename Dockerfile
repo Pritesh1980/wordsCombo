@@ -11,8 +11,8 @@ COPY src src
 COPY words words
 RUN mvn -B package
 
-# Runtime stage: JRE only.
-FROM eclipse-temurin:21-jre-alpine
+# Runtime stage: JRE only. Named so CI's weekly rebuild can skip the cache for this stage alone.
+FROM eclipse-temurin:21-jre-alpine AS runtime
 
 # The source label links the image published to ghcr.io to this repo (its package page, and the
 # permissions CI's token gets to push it). CI adds org.opencontainers.image.revision. The licenses label
@@ -21,12 +21,15 @@ LABEL org.opencontainers.image.source="https://github.com/Pritesh1980/wordsCombo
       org.opencontainers.image.description="WordsCombo: 6-letter words to 6-digit number patterns and back" \
       org.opencontainers.image.licenses="Apache-2.0"
 
+# The base image can trail Alpine's security fixes by weeks (OpenSSL, zlib, busybox), so take them here.
+# Before the COPYs, so a code change reuses this layer; CI's weekly rebuild refreshes it.
+# Then an unprivileged user; the numeric ID lets Kubernetes enforce runAsNonRoot.
+RUN apk upgrade --no-cache && adduser -D -H -u 10001 combo
+
 # Number lookups read this file (the combo.dictionary property defaults to it).
 COPY words /usr/share/dict/words
 COPY --from=build /build/target/wordsCombo-1.0-SNAPSHOT.jar /app/combo.jar
 
-# Run as an unprivileged user. The numeric ID lets Kubernetes enforce runAsNonRoot.
-RUN adduser -D -H -u 10001 combo
 USER 10001
 
 # 8080: the API and the probes (/livez, /readyz). 8081: Actuator, for Prometheus (/actuator/prometheus).

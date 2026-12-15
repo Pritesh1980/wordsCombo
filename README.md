@@ -101,7 +101,7 @@ tallest tower.
   p95 over 50 ms or p99 over 200 ms, or requests k6 couldn't start on time because the server fell behind.
   With the app on port 8080: `k6 run k6/load-test.js`, or without installing k6:
   `docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6:2.4.0 run - <k6/load-test.js`.
-  CI runs it against the image last, publishing only if all three image tests pass; the numbers are in the job summary.
+  CI runs it against the image last; the image is published only if all three image tests pass. The numbers are in the job summary.
 - `mvn test-compile org.pitest:pitest-maven:mutationCoverage`: mutation testing with PIT, a minute or two.
   It makes small changes to the code and checks some test fails for each. Report: `target/pit-reports/index.html`.
   CI runs it too: the score is in the job summary and the report is attached to the run as `pit-report`.
@@ -113,8 +113,15 @@ Usage:
 - Build: `docker build -t combo:0.0.3 .`
 - Run: `docker run -p 8080:8080 combo:0.0.3` (add `-p 8081:8081` for Actuator's metrics)
 
-CI publishes every `main` build to GitHub Container Registry, tagged `sha-<short commit>` and `latest`:
+CI publishes every `main` build that passes the build and image tests to GitHub Container Registry, tagged
+`sha-<short commit>` and `latest`. Every Monday, and on demand (Actions → Java CI with Maven → Run workflow), it
+rebuilds `main` with that week's Alpine fixes (the Dockerfile runs `apk upgrade`), tests it the same way and publishes
+it as `sha-<short commit>-<date>` and `latest`. A `sha-` tag never moves.
 - `docker run -p 8080:8080 ghcr.io/pritesh1980/wordscombo:latest`
+
+Only CI's publish job can push the image. It runs after the build and image tests, takes the tested image from the
+docker job, and runs no build tools; every other job's token is read-only. Runs on `main` take turns, so `latest`
+can't move back to an older commit.
 
 # Swagger
 OpenAPI docs via springdoc.
