@@ -45,6 +45,18 @@ class ComboApplicationTest
            .andExpect(jsonPath("$.info.license").doesNotExist());
     }
 
+    /** The endpoint returns bytes it made at startup; the docs still describe the JSON in them. */
+    @Test
+    void apiDocsDescribeAllNumbersAsJson() throws Exception
+    {
+        mvc.perform(get("/v3/api-docs"))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$.paths['/combo/numbers'].get.responses['200'].content['application/json'].schema.type").value("object"))
+           .andExpect(jsonPath("$.paths['/combo/numbers'].get.responses['200'].content['application/json'].schema.additionalProperties.items['$ref']")
+                   .value("#/components/schemas/RankedWord"))
+           .andExpect(jsonPath("$.paths['/combo/numbers'].get.parameters").doesNotExist());
+    }
+
     @Test
     void apiDocsDescribeTheProblemDetailFor400() throws Exception
     {

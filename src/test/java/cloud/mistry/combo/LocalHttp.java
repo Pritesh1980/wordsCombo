@@ -27,9 +27,20 @@ final class LocalHttp
     /** @param headers Request headers as name/value pairs, for example "Accept-Encoding", "gzip". */
     static HttpResponse<String> get(int port, String path, String... headers) throws IOException, InterruptedException
     {
+        return HTTP.send(request(port, path, headers), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** As {@link #get}, with the body as bytes: a gzipped body read as a String would be garbled. */
+    static HttpResponse<byte[]> getBytes(int port, String path, String... headers) throws IOException, InterruptedException
+    {
+        return HTTP.send(request(port, path, headers), HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    private static HttpRequest request(int port, String path, String... headers)
+    {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
         // HttpRequest.Builder.headers() rejects an empty list.
         if( headers.length > 0 ) request.headers(headers);
-        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        return request.build();
     }
 }
