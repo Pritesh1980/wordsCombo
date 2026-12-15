@@ -1,11 +1,12 @@
 package cloud.mistry.combo;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -13,16 +14,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
-import java.util.SortedMap;
 
 
 @Tag(name = "Words Combo App", description = "Generates word and number combinations following a set pattern.")
@@ -30,39 +27,15 @@ import java.util.SortedMap;
 class ComboRestController
 {
     private final Combo myCombo;
-    /**
-     * Identifies GET /combo/numbers's content, which is fixed once the dictionary has loaded. Weak, because the
-     * bytes differ with and without gzip.
-     */
-    private final String allNumbersETag;
 
-    ComboRestController(Combo combo)
+    /** GET /combo/numbers, written and gzipped once: the dictionary is fixed once it has loaded. */
+    private final AllNumbersResponse allNumbers;
+
+    /** @param json Spring's JsonMapper, so GET /combo/numbers is written as any other response would be. */
+    ComboRestController(Combo combo, JsonMapper json)
     {
         this.myCombo = combo;
-        this.allNumbersETag = "W/\"" + digestOf(combo.allNumbers()) + "\"";
-    }
-
-    /**
-     * SHA-256 of every number with its words and counts, in order (the first 128 bits, in hex). Not Map.hashCode():
-     * string hash codes collide easily, and two dictionaries sharing a validator would leave a browser on the old city.
-     */
-    private static String digestOf(SortedMap<String, List<RankedWord>> numbers)
-    {
-        MessageDigest sha256;
-        try
-        {
-            sha256 = MessageDigest.getInstance("SHA-256");
-        }
-        catch( NoSuchAlgorithmException e )
-        {
-            throw new IllegalStateException("Every Java platform has SHA-256", e);
-        }
-        numbers.forEach((number, words) -> {
-            StringBuilder entry = new StringBuilder(number);
-            for( RankedWord ranked : words ) entry.append(' ').append(ranked.word()).append('=').append(ranked.count());
-            sha256.update(entry.append('\n').toString().getBytes(StandardCharsets.US_ASCII));
-        });
-        return HexFormat.of().formatHex(sha256.digest(), 0, 16);
+        this.allNumbers = new AllNumbersResponse(combo.allNumbers(), json);
     }
 
     /**
@@ -95,13 +68,17 @@ class ComboRestController
     /**
      * The whole dictionary in one response, for the city page: 13,947 numbers, about 651 KB of JSON (139 KB
      * gzipped). Without a dictionary it's {} rather than an error, like a number lookup returning [].
-     * A browser keeps its copy and checks it with the ETag; an unchanged list is a 304 that's never serialised.
+     * It is written and gzipped once (AllNumbersResponse), and a browser keeps its copy and checks it with the
+     * ETag, so an unchanged list is a 304.
      */
     @Operation(summary = "Lists every number that has words, each with its words most common first and their English Wikipedia counts.")
-    @GetMapping("/combo/numbers")
-    ResponseEntity<Map<String, List<RankedWord>>> allNumbers()
+    @ApiResponse(responseCode = "200", description = "OK",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(type = "object", additionalPropertiesSchema = RankedWord[].class)))
+    @GetMapping(value = "/combo/numbers", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<byte[]> allNumbers(@Parameter(hidden = true) @RequestHeader(name = HttpHeaders.ACCEPT_ENCODING, required = false) String acceptEncoding)
     {
-        return ResponseEntity.ok().eTag(allNumbersETag).cacheControl(CacheControl.noCache()).body(myCombo.allNumbers());
+        return allNumbers.to(acceptEncoding);
     }
 
     /**

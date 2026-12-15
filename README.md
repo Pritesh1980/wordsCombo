@@ -21,8 +21,9 @@ Endpoints (JSON) on port 8080:
 - `GET /combo/numbers`: every number that has words, each with its words in the same order and their English
   Wikipedia counts (0 when the frequency list doesn't have the word), e.g.
   `{"813358":[{"word":"HAMMER","count":30839},{"word":"HUMMER","count":1094},...],...}`. 13,947 numbers, about
-  651 KB, or 139 KB gzipped. Without a dictionary it's `{}`. The city page loads it. It has a weak `ETag` and
-  `Cache-Control: no-cache`, so a browser keeps its copy and gets a 304 while the list is unchanged.
+  651 KB, or 139 KB gzipped. Without a dictionary it's `{}`. The city page loads it. The app writes and gzips it
+  once at startup, so a request costs about as much as a lookup. It has a weak `ETag` and `Cache-Control: no-cache`,
+  so a browser keeps its copy and gets a 304 while the list is unchanged.
 
 Actuator has its own management port, 8081, so whatever can reach the API (such as `combo-service`) can't
 read it: `/actuator/**` is 404 on 8080. Only health and prometheus are exposed (plus the `/actuator` index):
@@ -38,8 +39,9 @@ Configuration:
 - `combo.dictionary`: word list to load (default `/usr/share/dict/words`), e.g. `--combo.dictionary=words`
 - `management.server.port`: Actuator's port (default `8081`)
 - `server.compression.enabled=true` (in `application.properties`): responses of 2 KB or more are gzipped for clients
-  that ask, which matters for `GET /combo/numbers`. Lookups are smaller, so they're unchanged. The management port
-  gets the same setting, so `/actuator/prometheus` is gzipped for scrapers that ask
+  that ask, such as the city page's files. Lookups are smaller, so they're unchanged, and `GET /combo/numbers` comes
+  gzipped from the app. The management port gets the same setting, so `/actuator/prometheus` is gzipped for
+  scrapers that ask
 - `spring.web.resources.cache.*` (in `application.properties`): static files (the city page, three.js, Swagger UI)
   are sent with `Cache-Control: no-cache` and a weak `ETag` from their content (`StaticFiles`), so browsers revalidate
   each time and get a 304 until a file changes. There's no `Last-Modified`: the jar dates every file 1980-02-01, so a

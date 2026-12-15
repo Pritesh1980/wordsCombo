@@ -5,15 +5,21 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 
+import java.io.ByteArrayInputStream;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.zip.GZIPInputStream;
 
 import static cloud.mistry.combo.LocalHttp.get;
+import static cloud.mistry.combo.LocalHttp.getBytes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * GET /combo/numbers is 651 KB of JSON, about 139 KB gzipped, so the server compresses responses for clients
- * that ask. Compression happens in Tomcat, which MockMvc skips, so these call a real port.
+ * GET /combo/numbers is 651 KB of JSON, about 139 KB gzipped, so clients that ask get it gzipped: by the app,
+ * which gzips it once at startup, and other large responses by Tomcat. MockMvc skips Tomcat, so these call a
+ * real port.
  */
 // See ComboRestControllerTest for why PIT needs a fresh context.
 @DirtiesContext
@@ -31,6 +37,19 @@ class CompressionTest
 
         assertEquals(200, response.statusCode());
         assertEquals(Optional.of("gzip"), response.headers().firstValue("Content-Encoding"));
+    }
+
+    /** The app gzips GET /combo/numbers itself (AllNumbersResponse), so Tomcat must not gzip it again. */
+    @Test
+    void allNumbersIsGzippedOnlyOnce() throws Exception
+    {
+        HttpResponse<byte[]> response = getBytes(port, "/combo/numbers", "Accept-Encoding", "gzip");
+
+        try( GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(response.body())) )
+        {
+            String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(json.startsWith("{\""), "not JSON after one gunzip: " + json.substring(0, 20));
+        }
     }
 
     /** Tomcat only compresses responses of 2 KB or more, so lookups go out exactly as before. */

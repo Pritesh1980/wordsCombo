@@ -9,7 +9,11 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.io.ByteArrayInputStream;
+import java.util.zip.GZIPInputStream;
+
 import static org.hamcrest.Matchers.aMapWithSize;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
@@ -142,5 +146,37 @@ class ComboRestControllerTest
            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
            // "img" rather than "<img", so a URL-encoded echo (%3Cimg) fails too.
            .andExpect(content().string(not(containsString("img"))));
+    }
+
+    /**
+     * The 651 KB is gzipped once, when the app starts, rather than on every request: about 45 ms of CPU each,
+     * enough for a few clients to keep the server from answering its probes. MockMvc has no Tomcat, so a
+     * gzipped body here comes from the app.
+     */
+    @Test
+    void allNumbersIsGzippedByTheApp() throws Exception
+    {
+        byte[] plain = mvc.perform(get("/combo/numbers")).andReturn().getResponse().getContentAsByteArray();
+
+        byte[] gzipped = mvc.perform(get("/combo/numbers").header(HttpHeaders.ACCEPT_ENCODING, "gzip, deflate, br"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_ENCODING, "gzip"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        try( GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(gzipped)) )
+        {
+            assertArrayEquals(plain, in.readAllBytes());
+        }
+    }
+
+    /** A cache in between must keep the gzipped and the plain copy apart. */
+    @Test
+    void allNumbersVariesByAcceptEncoding() throws Exception
+    {
+        mvc.perform(get("/combo/numbers"))
+           .andExpect(status().isOk())
+           .andExpect(header().string(HttpHeaders.VARY, containsString(HttpHeaders.ACCEPT_ENCODING)))
+           .andExpect(header().doesNotExist(HttpHeaders.CONTENT_ENCODING));
     }
 }
