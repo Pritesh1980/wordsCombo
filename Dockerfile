@@ -35,5 +35,6 @@ USER 10001
 # 8080: the API and the probes (/livez, /readyz). 8081: Actuator, for Prometheus (/actuator/prometheus).
 EXPOSE 8080 8081
 
-# Exec form, so java is PID 1 and gets SIGTERM directly when the container stops.
-ENTRYPOINT ["java", "-jar", "/app/combo.jar"]
+# Exec form, so java is PID 1 and gets SIGTERM directly when the container stops. Under a memory limit
+# the JVM would cap its heap at a quarter of it; 70% leaves room for the ~115 MiB it uses outside the heap.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-jar", "/app/combo.jar"]

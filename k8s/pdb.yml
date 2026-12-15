@@ -1,0 +1,11 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: combo-pdb
+spec:
+  # A node drain or cluster upgrade evicts combo pods one at a time, waiting for a replacement to be
+  # ready, so combo-service always has a pod to send traffic to.
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: combo
