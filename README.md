@@ -143,3 +143,15 @@ Usage examples:
 - `kubectl port-forward deployment/combo-deploy 8081` (Actuator, on one pod)
 - `kubectl delete deployment combo-deploy`
 - `kubectl delete service combo-service`
+
+# Licence
+Copyright 2020–2026 Pritesh. Licensed under the [Apache License, Version 2.0](LICENSE).
+
+Two data files keep their own terms:
+- `words`: the `web2` list from BSD Unix, Webster's Second International (1934). The BSD README says
+  "The 1934 copyright has lapsed, according to the supplier."
+- `src/main/resources/word-frequency.txt`: counts from
+  [wikipedia-word-frequency](https://github.com/IlyaSemenov/wikipedia-word-frequency), MIT licence,
+  copyright 2015 Ilya Semenov. Its header carries the notice and says how the file was cut down.
+
+The city page uses three.js (MIT), which the build takes from the `org.webjars.npm:three` WebJar.

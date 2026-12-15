@@ -111,6 +111,14 @@ class DockerImageIT
                 combo.getContainerInfo().getConfig().getLabels().get("org.opencontainers.image.source"));
     }
 
+    /** Scanners and registries read the licence from this label (an SPDX id). */
+    @Test
+    void imageNamesItsLicence()
+    {
+        assertEquals("Apache-2.0",
+                combo.getContainerInfo().getConfig().getLabels().get("org.opencontainers.image.licenses"));
+    }
+
     /**
      * The jar dates every file 1980-02-01, so a browser holding a copy from any release asks "changed since
      * 1980?". Answering by date would always say no, and the browser would keep the old page after a deploy.
