@@ -1,6 +1,6 @@
 # Builds and tests on Java 21, runs SonarQube Cloud analysis, runs PIT mutation testing, and builds the
-# Docker image, tests it with Testcontainers, on a kind cluster and under load (k6), and publishes it to
-# GitHub Container Registry on main.
+# Docker image, tests it with Testcontainers, on a kind cluster and under load (k6). On main, once the
+# build and image tests pass, the publish job pushes that image to GitHub Container Registry.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/building-and-testing-java-with-maven
 
 name: Java CI with Maven
@@ -10,6 +10,22 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  # A weekly rebuild of main, so the published image gets Alpine and JRE fixes even when nothing is
+  # pushed. GitHub turns schedules off after 60 days without a commit; Actions shows a button to turn it on.
+  schedule:
+    - cron: '17 5 * * 1'
+  # The same rebuild on demand (Actions → Java CI with Maven → Run workflow), e.g. for a new CVE.
+  workflow_dispatch:
+
+# Every job's token is read-only unless the job asks for more. Only publish does (packages: write).
+permissions:
+  contents: read
+
+# One run at a time per branch. On main, runs wait their turn, so latest can't go back to an older
+# commit; a newer push replaces a waiting run, which is cancelled. On a PR, a new push cancels the old run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -17,9 +33,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Empty on forks, Dependabot PRs and until the secret is added, which
-      # skips the SonarQube Cloud step below rather than failing it.
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      # Whether the secret exists, not the secret: it's empty on forks, Dependabot PRs and until it's
+      # added, which skips the SonarQube Cloud step rather than failing it.
+      HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
 
     steps:
     - name: Check out repository
@@ -27,6 +43,8 @@ jobs:
       with:
         # SonarQube Cloud's new-code detection and blame need full history.
         fetch-depth: 0
+        # No step pushes, so the token needn't stay in .git/config for the build's plugins to read.
+        persist-credentials: false
     - name: Set up JDK 21
       uses: actions/setup-java@v6
       with:
@@ -46,20 +64,27 @@ jobs:
     # Code quality, duplication and coverage (sonar.* properties in pom.xml).
     # CI-based analysis: Automatic Analysis must stay OFF in SonarQube Cloud
     # (Administration → Analysis Method) or this step errors out.
+    # The token is in this step's environment only, so the tests and plugins in "Build and test" never see it.
     - name: SonarQube Cloud scan
-      if: env.SONAR_TOKEN != ''
+      if: env.HAS_SONAR_TOKEN == 'true'
+      env:
+        SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       run: mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar --file pom.xml
 
   # Mutation testing with PIT: a report, not a gate. The score and any surviving mutants go in the
-  # job summary; the full HTML report is attached to the run as the pit-report artifact.
+  # job summary; the full HTML report is attached to the run as the pit-report artifact. Not on the
+  # weekly rebuild, which changes no code.
   mutation:
 
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
     - name: Check out repository
       uses: actions/checkout@v7
+      with:
+        persist-credentials: false
     - name: Set up JDK 21
       uses: actions/setup-java@v6
       with:
@@ -106,21 +131,21 @@ jobs:
         path: target/pit-reports/
         if-no-files-found: ignore
 
-  # Builds the image the way the deploy pipelines do, then tests that image with DockerImageIT
-  # (Testcontainers: probes, dictionary, user, labels), by deploying k8s/ to a kind cluster, and with a k6
-  # load test. On main, pushes that same tested image to ghcr.io/pritesh1980/wordscombo. Pull requests
-  # never push.
+  # Builds the image, then tests that image with DockerImageIT (Testcontainers: probes, dictionary, user,
+  # labels), by deploying k8s/ to a kind cluster, and with a k6 load test. If all pass, it hands the image
+  # to the publish job as an artifact. It can't push anything itself: its token is read-only.
   docker:
 
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
+    outputs:
+      image-id: ${{ steps.save.outputs.image-id }}
 
     steps:
     - name: Check out repository
       uses: actions/checkout@v7
+      with:
+        persist-credentials: false
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
     # Layers are kept in the GitHub Actions cache between runs, so the Dockerfile's Maven dependency
@@ -133,8 +158,13 @@ jobs:
         tags: wordscombo:ci
         # The revision label lets anyone trace a published image back to its commit.
         labels: org.opencontainers.image.revision=${{ github.sha }}
+        # Every branch reads main's layers, but only main writes them: each PR used to write 0.7–1.5 GB,
+        # which pushed the repo past its 10 GB cache quota and evicted main's layers.
         cache-from: type=gha
-        cache-to: type=gha,mode=max
+        cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
+        # The weekly and manual rebuilds build the runtime stage afresh, so apk upgrade takes this
+        # week's Alpine fixes. The jar's build stage still comes from the cache.
+        no-cache-filters: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'runtime' || '' }}
     - name: Set up JDK 21
       uses: actions/setup-java@v6
       with:
@@ -220,16 +250,69 @@ jobs:
         crossed = [f"`{metric}` {rule}" for metric, v in m.items() for rule, bad in v.get("thresholds", {}).items() if bad]
         print("\n" + ("Thresholds crossed: " + ", ".join(crossed) if crossed else "All thresholds passed."))
         EOF
+    # Only reached when every test above passed. The ID lets publish check it got this exact image.
+    - name: Save the tested image
+      id: save
+      run: |
+        docker save -o image.tar wordscombo:ci
+        echo "image-id=$(docker image inspect wordscombo:ci --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+    - name: Upload the tested image
+      uses: actions/upload-artifact@v7
+      with:
+        name: image
+        path: image.tar
+        retention-days: 1
+        if-no-files-found: error
+
+  # The only job whose token can write packages, and it runs no build tools or third-party actions: it
+  # loads the image the docker job tested and, on main, pushes it to ghcr.io/pritesh1980/wordscombo.
+  # needs: a red build or image test means nothing is published. On a PR it stops before logging in,
+  # so every PR checks the hand-over too.
+  publish:
+
+    needs: [ build, docker ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+
+    steps:
+    - name: Download the tested image
+      uses: actions/download-artifact@v8
+      with:
+        name: image
+    - name: Load the tested image
+      env:
+        TESTED_ID: ${{ needs.docker.outputs.image-id }}
+      run: |
+        docker load -i image.tar
+        loaded=$(docker image inspect wordscombo:ci --format '{{.Id}}')
+        if [ "$loaded" != "$TESTED_ID" ]; then
+          echo "::error::Loaded image $loaded is not the one the docker job tested ($TESTED_ID)"
+          exit 1
+        fi
+        echo "Image \`$loaded\` passed the build and image tests." >> "$GITHUB_STEP_SUMMARY"
     - name: Publish to GitHub Container Registry
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      # bash adds pipefail, so a failed push fails the step despite the tee.
+      shell: bash
       env:
         REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         # Registry names must be lowercase; the repo is Pritesh1980/wordsCombo.
         image="ghcr.io/${GITHUB_REPOSITORY,,}"
+        # A sha- tag never moves: a push publishes sha-<commit>; a weekly or manual rebuild of that
+        # commit publishes sha-<commit>-<date>. latest always follows.
+        if [ "$GITHUB_EVENT_NAME" = push ]; then
+          tag="sha-${GITHUB_SHA::7}"
+        else
+          tag="sha-${GITHUB_SHA::7}-$(date -u +%Y%m%d)"
+        fi
         echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-        for tag in "sha-${GITHUB_SHA::7}" latest; do
-          docker tag wordscombo:ci "$image:$tag"
-          docker push "$image:$tag"
+        for t in "$tag" latest; do
+          docker tag wordscombo:ci "$image:$t"
+          docker push "$image:$t" | tee -a push.log
         done
-        echo "Published \`$image:sha-${GITHUB_SHA::7}\` and \`$image:latest\`." >> "$GITHUB_STEP_SUMMARY"
+        # For the summary only: a push that printed no digest has still succeeded.
+        digest=$(grep -o 'digest: sha256:[0-9a-f]*' push.log | tail -1 | cut -d' ' -f2 || true)
+        echo "Published \`$image:$tag\` and \`$image:latest\` (\`$digest\`)." >> "$GITHUB_STEP_SUMMARY"
