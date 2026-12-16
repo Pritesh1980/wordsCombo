@@ -91,7 +91,7 @@
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-            <version>3.2.1</version>
+            <version>3.3.0</version>
         </dependency>
 
         <!-- three.js for the city page at /. Spring Boot serves WebJars at /webjars/..., and webjars-locator-lite
