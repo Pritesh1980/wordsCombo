@@ -82,7 +82,7 @@ class ActuatorTest
         HttpResponse<String> response = get(managementPort, "/actuator/info");
         assertEquals(200, response.statusCode());
         JsonNode build = JsonMapper.builder().build().readTree(response.body()).path("build");
-        assertTrue(build.path("version").asString().matches("\\d+\\.\\d+.*"), "version: " + build.path("version"));
+        assertTrue(build.path("version").asString().matches("\\d+\\.\\d+(?:\\.\\d+)?(?:-[A-Za-z0-9.-]+)?"), "version: " + build.path("version"));
         assertTrue(build.path("commit").asString().matches("unknown|[0-9a-f]{40}"), "commit: " + build.path("commit"));
     }
 
