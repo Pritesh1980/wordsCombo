@@ -82,4 +82,27 @@ class StaticFilesTest
            .andExpect(header().exists(HttpHeaders.ETAG))
            .andExpect(header().doesNotExist(HttpHeaders.LAST_MODIFIED));
     }
+
+    /**
+     * springdoc serves Swagger UI itself, out of reach of spring.web.resources.* and Boot's customizers. Its files
+     * have no version in their URLs either, and a browser left to guess keeps a file from 1980 for years.
+     */
+    @Test
+    void swaggerUiIsRevalidatedToo() throws Exception
+    {
+        mvc.perform(get("/swagger-ui/swagger-ui-bundle.js"))
+           .andExpect(status().isOk())
+           .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-cache"))
+           .andExpect(header().exists(HttpHeaders.ETAG))
+           .andExpect(header().doesNotExist(HttpHeaders.LAST_MODIFIED));
+    }
+
+    /** springdoc fills in this page per request and says not to store it, which is stricter and stays. */
+    @Test
+    void swaggerPageKeepsItsOwnCacheRule() throws Exception
+    {
+        mvc.perform(get("/swagger-ui/index.html"))
+           .andExpect(status().isOk())
+           .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+    }
 }

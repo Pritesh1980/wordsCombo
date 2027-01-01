@@ -4,6 +4,7 @@ import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.handler.SimpleUrlHandlerMapping;
 import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
 
@@ -19,20 +20,20 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
- * ETags for static files (the city page, three.js from its WebJar, Swagger UI), so that browsers, told by
- * application.properties to revalidate every time, get a 304 until a file really changes. Not Last-Modified:
- * the jar dates every file 1980-02-01, so a date can't say a file changed.
+ * How browsers cache static files (the city page, three.js from its WebJar, Swagger UI): they ask every time, and get
+ * a 304 until the file's content, and so its ETag, really changes. Not Last-Modified: the jar dates every file
+ * 1980-02-01, so a date can't say a file changed, and a browser left to guess keeps a file that old for years.
  * <p>
- * Boot creates the resource handlers itself, with the resource chain that gives three.js version-less URLs, and
- * takes at most one ResourceHandlerRegistrationCustomizer (its own, here). So rather than replace or customize
- * those registrations, this gives every resource handler Boot made an ETag generator.
+ * application.properties sets the no-cache and no-date part for the files Boot serves, but it has no setting for ETags,
+ * and neither it nor a ResourceHandlerRegistrationCustomizer reaches Swagger UI, which springdoc registers itself. So
+ * this adjusts every resource handler there is, whoever registered it.
  */
 @Configuration(proxyBeanMethods = false)
 class StaticFiles
 {
     /** Static, so it is registered before the handler mappings it adjusts are created. */
     @Bean
-    static BeanPostProcessor staticFileETags()
+    static BeanPostProcessor staticFileCaching()
     {
         ContentETags eTags = new ContentETags();
         return new BeanPostProcessor()
@@ -44,12 +45,20 @@ class StaticFiles
                 {
                     for( Object handler : mapping.getUrlMap().values() )
                     {
-                        if( handler instanceof ResourceHttpRequestHandler resources ) resources.setEtagGenerator(eTags);
+                        if( handler instanceof ResourceHttpRequestHandler resources ) revalidateEveryTime(resources, eTags);
                     }
                 }
                 return bean;
             }
         };
+    }
+
+    private static void revalidateEveryTime(ResourceHttpRequestHandler resources, ContentETags eTags)
+    {
+        resources.setEtagGenerator(eTags);
+        resources.setUseLastModified(false);
+        // A handler with its own rule keeps it: springdoc doesn't let browsers store the page it fills in.
+        if( resources.getCacheControl() == null ) resources.setCacheControl(CacheControl.noCache());
     }
 
     /**
