@@ -37,11 +37,11 @@ export function parseCity(json) {
 }
 
 /**
- * @param {string} url
+ * @param {Promise<Response>} request The GET /combo/numbers that index.html makes, before any module has loaded.
  * @returns {Promise<City>} Rejects on a network error or a response that isn't 2xx.
  */
-export async function loadCity(url = '/combo/numbers') {
-  const response = await fetch(url);
+export async function loadCity(request) {
+  const response = await request;
   if (!response.ok) throw new Error(`the server answered ${response.status}`);
   return parseCity(await response.json());
 }
