@@ -6,6 +6,48 @@
 <title>wordsCombo: the city</title>
 <!-- No icon; this stops browsers asking for /favicon.ico, which would be a 404. -->
 <link rel="icon" href="data:,">
+<!-- three.js comes from the app's own WebJar, never a CDN: the page works with only the app reachable. -->
+<script type="importmap">
+{ "imports": {
+  "three": "/webjars/three/build/three.module.js",
+  "three/addons/": "/webjars/three/examples/jsm/"
+} }
+</script>
+<!-- Ask for everything at once. Otherwise the browser finds the modules one import level at a time, a round trip each,
+     and the dictionary only after the last. -->
+<script>
+  // main.js waits for this. Not a <link rel="preload">: Safari ignores it and downloads the dictionary again.
+  window.dictionary = fetch('/combo/numbers');
+  window.dictionary.catch(() => {});   // main.js reports a failure; until it runs, this isn't an uncaught one
+</script>
+<!-- Every module main.js imports, directly or not (CityPageTest checks). After the import map, which some browsers
+     ignore once a module has started to load. -->
+<link rel="modulepreload" href="/webjars/three/build/three.core.js">
+<link rel="modulepreload" href="/webjars/three/build/three.module.js">
+<link rel="modulepreload" href="/city/data.js">
+<link rel="modulepreload" href="/city/scene.js">
+<link rel="modulepreload" href="/city/buildings.js">
+<link rel="modulepreload" href="/city/rules.js">
+<link rel="modulepreload" href="/city/ui.js">
+<link rel="modulepreload" href="/city/weather.js">
+<link rel="modulepreload" href="/city/flashes.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/controls/MapControls.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/controls/OrbitControls.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/postprocessing/OutputPass.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/postprocessing/ShaderPass.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/postprocessing/MaskPass.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/shaders/CopyShader.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/shaders/LuminosityHighPassShader.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/shaders/OutputShader.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/lines/Line2.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/lines/LineMaterial.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/lines/LineGeometry.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/lines/LineSegments2.js">
+<link rel="modulepreload" href="/webjars/three/examples/jsm/lines/LineSegmentsGeometry.js">
 <style>
   /* Warm is words, cool is numbers, everywhere on the page. */
   :root { --warm: #ffb15c; --cool: #a9c2ff; --ink: #d9dde6; --dim: #6c7690; --line: #2a3245; --panel: #0b0f18; }
@@ -83,13 +125,6 @@
       else if (event instanceof ErrorEvent) fail(event.message);
     }, true);
   })();
-</script>
-<!-- three.js comes from the app's own WebJar, never a CDN: the page works with only the app reachable. -->
-<script type="importmap">
-{ "imports": {
-  "three": "/webjars/three/build/three.module.js",
-  "three/addons/": "/webjars/three/examples/jsm/"
-} }
 </script>
 <script type="module" src="/city/main.js"></script>
 </body>

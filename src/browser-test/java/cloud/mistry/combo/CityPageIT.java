@@ -8,8 +8,10 @@ import com.microsoft.playwright.CDPSession;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Route;
+import com.microsoft.playwright.TimeoutError;
 import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.ReducedMotion;
+import com.microsoft.playwright.options.WaitUntilState;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +26,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -152,9 +155,18 @@ class CityPageIT
     /** Opens the page at / (once per context). */
     private Page open(String url)
     {
+        return open(url, WaitUntilState.LOAD);
+    }
+
+    /**
+     * Opens the page at / (once per context), waiting only until {@code state}. A test that holds back a script needs
+     * an earlier one than LOAD, which waits for the page's scripts.
+     */
+    private Page open(String url, WaitUntilState state)
+    {
         if( !opened )
         {
-            page.navigate(url + "/");
+            page.navigate(url + "/", new Page.NavigateOptions().setWaitUntil(state));
             opened = true;
         }
         return page;
@@ -242,6 +254,39 @@ class CityPageIT
 
         assertEquals("13947", page.getAttribute("body", "data-buildings"));
         assertEquals(true, page.evaluate("() => !!document.querySelector('canvas').getContext('webgl2')"));
+    }
+
+    /**
+     * The dictionary and every module are requested as soon as the page arrives, not once the modules that want them
+     * have run, and each only once.
+     */
+    @Test
+    void everythingIsRequestedUpFront()
+    {
+        List<String> requested = new ArrayList<>();
+        page.onRequest(request -> requested.add(URI.create(request.url()).getPath()));
+        AtomicReference<Route> main = new AtomicReference<>();
+        page.route("**/city/main.js", main::set);
+        open(baseUrl, WaitUntilState.COMMIT);
+        // With main.js held back, nothing has been imported yet. The browser reads ahead, so it may ask for main.js
+        // before the page's own script asks for the dictionary; if the dictionary waited for main.js, this would time out.
+        page.waitForCondition(() -> main.get() != null && requested.contains("/combo/numbers"));
+        List<String> upFront = List.copyOf(requested);
+
+        main.get().resume();
+        openCity();
+        assertEquals(upFront, requested, "requested late, or twice");
+    }
+
+    /**
+     * The city is drawn into the bloom's own buffers, and only a finished picture reaches the canvas. Multisampling
+     * the canvas would cost memory and time and smooth nothing.
+     */
+    @Test
+    void canvasIsNotMultisampled()
+    {
+        openCity();
+        assertEquals(false, page.evaluate("() => document.querySelector('#city canvas').getContext('webgl2').getContextAttributes().antialias"));
     }
 
     /** With reduced motion the page cuts straight to a close-up, which has lit windows and roofs. */
@@ -728,6 +773,104 @@ class CityPageIT
                 }""");
 
         assertTrue(((Number) page.evaluate("() => window.gpu.draws")).intValue() > 0, "nothing drawn after WebGL came back");
+    }
+
+    /** Keeps the animation frames the page has asked for and not had yet in window.pendingFrames. */
+    private static final String FRAME_TRACKER = """
+            window.pendingFrames = new Set();
+            const request = window.requestAnimationFrame.bind(window), cancel = window.cancelAnimationFrame.bind(window);
+            window.requestAnimationFrame = callback => {
+              const id = request(time => { window.pendingFrames.delete(id); callback(time); });
+              window.pendingFrames.add(id);
+              return id;
+            };
+            window.cancelAnimationFrame = id => { window.pendingFrames.delete(id); cancel(id); };
+            """;
+
+    /** Waits until the page's loop has stopped: it's waiting for no animation frame. */
+    private void waitForRest()
+    {
+        page.waitForFunction("() => window.pendingFrames.size === 0", null, new Page.WaitForFunctionOptions().setPollingInterval(50));
+    }
+
+    /** Lets the city come to rest, does something to it, and waits for a frame to be drawn. */
+    private void assertRedraws(String what, Runnable action)
+    {
+        waitForRest();
+        page.evaluate("() => { window.gpu.draws = 0; }");
+        action.run();
+        try
+        {
+            page.waitForFunction("() => window.gpu.draws > 0", null, new Page.WaitForFunctionOptions().setTimeout(10_000));
+        }
+        catch( TimeoutError e )
+        {
+            throw new AssertionError("nothing drawn after " + what + ", with the city at rest", e);
+        }
+    }
+
+    /** An idle city runs no JavaScript either: once nothing has changed for a while, the loop stops. */
+    @Test
+    void idleCityStopsItsLoop()
+    {
+        page.addInitScript(FRAME_TRACKER);
+        openCity();
+
+        waitForRest();
+    }
+
+    /** Anything that changes what's on the screen starts the loop again. */
+    @Test
+    void restingCityWakesUp()
+    {
+        page.addInitScript(FRAME_TRACKER);
+        page.addInitScript(GPU_COUNTERS);
+        openCity();
+
+        assertRedraws("a search", () -> search("HAMMER"));
+        assertRedraws("scrolling", () -> {
+            page.mouse().move(640, 400);
+            page.mouse().wheel(0, 400);
+        });
+        assertRedraws("resizing", () -> page.setViewportSize(1000, 700));
+        assertRedraws("a strike", () -> page.evaluate("() => window.city.strike('314425')"));
+        assertRedraws("turning the rain on", () -> page.click("#rain"));
+        page.click("#rain");
+        assertRedraws("a GPU reset", () -> page.evaluate("""
+                async () => {
+                  const lose = document.querySelector('#city canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
+                  lose.loseContext();
+                  await new Promise(resolve => setTimeout(resolve, 50));
+                  lose.restoreContext();
+                }"""));
+        waitForRest();
+    }
+
+    /** The tooltip is worked out in a frame, so moving the mouse over a resting city has to ask for one. */
+    @Test
+    void restingCityStillShowsTooltips()
+    {
+        page.addInitScript(FRAME_TRACKER);
+        openCity();
+        waitForRest();
+        page.mouse().move(640, 400);   // the opening close-up has MANNER's tower in the middle
+
+        page.waitForSelector("#tip:has-text('314458 MANNER')");
+    }
+
+    /** A flight is longer than the pause before the loop stops; the loop has to keep going until it lands. */
+    @Test
+    void loopRunsForAWholeFlight()
+    {
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.NO_PREFERENCE).setViewportSize(320, 240));
+        page.addInitScript(FRAME_TRACKER);
+        openCity();
+        search("HAMMER");
+        waitForRest();
+
+        Object near = page.evaluate("() => { const n = window.city.pick(160, 130);"
+                                    + " return n === null ? null : Math.hypot(+n.slice(3) - 358, +n.slice(0, 3) - 813); }");
+        assertTrue(near instanceof Number d && d.doubleValue() <= 3, "the flight to HAMMER stopped short: the middle shows " + near);
     }
 
     /** From the street, the ground at your feet is dark ground, not fog: fog is worked out per pixel. */

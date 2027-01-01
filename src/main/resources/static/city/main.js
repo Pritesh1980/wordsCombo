@@ -46,7 +46,7 @@ async function start() {
   }
   let city;
   try {
-    city = await loadCity();
+    city = await loadCity(window.dictionary);
   } catch (error) {
     fail(error.message);
     return;
@@ -185,7 +185,10 @@ async function start() {
     flights.setReducedMotion(motion.matches);
     weather.setReducedMotion(motion.matches);
   });
-  toggle(document.getElementById('rain'), on => weather.setRain(on));
+  toggle(document.getElementById('rain'), on => {
+    weather.setRain(on);
+    view.wake();
+  });
   toggle(document.getElementById('thunder'), on => weather.setThunder(on));
 
   // For poking at from the console, and for the browser tests.
@@ -195,6 +198,7 @@ async function start() {
       const index = city.indexOf.get(number);
       if (index === undefined) return false;
       weather.strike(index);
+      view.wake();
       return true;
     },
     /** The number of the building at a point on the screen, as a click there would pick it; null for none. */
@@ -203,7 +207,7 @@ async function start() {
       return index === null ? null : city.numbers[index];
     },
     skyFlash: () => weather.skyFlash(),
-    /** The page's clock in seconds, which flashes are timed by. */
+    /** The page's clock in seconds, which flashes are timed by. It stops while the city rests. */
     time: () => weather.time(),
     /** How many lightning flashes have been shown. */
     flashes: () => weather.flashes(),
