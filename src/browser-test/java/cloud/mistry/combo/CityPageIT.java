@@ -5,10 +5,13 @@ import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Mouse;
 import com.microsoft.playwright.CDPSession;
+import com.microsoft.playwright.ElementHandle;
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Route;
 import com.microsoft.playwright.TimeoutError;
+import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.ReducedMotion;
 import com.microsoft.playwright.options.WaitUntilState;
@@ -33,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -522,7 +526,7 @@ class CityPageIT
 
     /** Nothing to fly to: the card keeps what it showed, and nothing errors (checked after each test). */
     @Test
-    void junkSearchDoesNothing()
+    void junkSearchKeepsTheCard()
     {
         openCity();
         search("HAMMER");
@@ -555,6 +559,248 @@ class CityPageIT
         BoundingBox bar = page.locator("#bar").boundingBox();
         assertTrue(bar.x >= 0 && bar.x + bar.width <= 390 && bar.y >= 0 && bar.y + bar.height <= 844,
                    "#bar is outside the viewport: " + bar.x + "," + bar.y + " " + bar.width + "x" + bar.height);
+    }
+
+    // ---- Accessibility: what screen readers hear, and contrast ----
+
+    /**
+     * Keeps what a screen reader would read out: text that arrives in a live region, as {@code window.spoken[id]}.
+     * It starts once the HTML is parsed but before main.js runs.
+     */
+    private static final String SCREEN_READER = """
+            window.spoken = {};
+            const listen = () => new MutationObserver(changes => {
+              for (const { target, addedNodes } of changes) {
+                const region = (target.closest ? target : target.parentElement).closest('[aria-live], [role=alert], [role=status]');
+                if (!region || region.getAttribute('aria-live') === 'off') continue;
+                for (const node of addedNodes) (window.spoken[region.id] ??= []).push(node.textContent);
+              }
+            }).observe(document.body, { childList: true, subtree: true });
+            document.addEventListener('readystatechange', listen, { once: true });
+            """;
+
+    /** What a screen reader has read out from a region so far, or "" for nothing. */
+    private String spoken(String id)
+    {
+        return (String) page.evaluate("id => (window.spoken[id] ?? []).join(' | ')", id);
+    }
+
+    /** Nobody asked for the opening's building, so it isn't read out. The ones they search for or click are. */
+    @Test
+    void onlyChosenBuildingsAreReadOut()
+    {
+        for( ReducedMotion motion : List.of(ReducedMotion.REDUCE, ReducedMotion.NO_PREFERENCE) )
+        {
+            newContext(new Browser.NewContextOptions().setReducedMotion(motion));
+            page.addInitScript(SCREEN_READER);
+            openCity();
+            page.waitForSelector("#card .num");   // the opening's building, after 1.4 s unless motion is reduced
+            assertEquals("", spoken("card"), "the opening, " + motion);
+
+            search("HAMMER");
+            String heard = spoken("card");
+            assertTrue(heard.startsWith("813358 |") && heard.contains("HUMMER"), "a search, " + motion + ": " + heard);
+        }
+
+        newContext();
+        page.addInitScript(SCREEN_READER);
+        openCity();
+        page.mouse().click(640, 400);   // MANNER's tower, in the middle of the opening close-up
+        String heard = spoken("card");
+        assertTrue(heard.startsWith("314458 |"), "a click: " + heard);
+    }
+
+    private static final String SEARCH_PROBLEM = "Search needs 6 letters (A to Z) or 6 digits.";
+
+    /** A search that can't work says why, on the page and to screen readers, each time it's tried. */
+    @Test
+    void failedSearchSaysWhy()
+    {
+        page.addInitScript(SCREEN_READER);
+        openCity();
+        Locator q = page.locator("#q"), problem = page.locator("#problem");
+        assertThat(problem).isHidden();
+        assertThat(q).hasAccessibleDescription("");
+        double button = page.locator("#rain").boundingBox().x;
+
+        search("HAMM3R");
+        assertThat(problem).isVisible();
+        assertThat(problem).hasRole(AriaRole.ALERT);
+        assertThat(q).hasAttribute("aria-invalid", "true");
+        assertThat(q).hasAccessibleDescription(SEARCH_PROBLEM);
+        assertEquals(SEARCH_PROBLEM, spoken("problem"));
+        assertEquals(button, page.locator("#rain").boundingBox().x, "the message moved the buttons");
+
+        page.press("#q", "Enter");
+        assertEquals(SEARCH_PROBLEM + " | " + SEARCH_PROBLEM, spoken("problem"), "a second try");
+    }
+
+    /** The message goes as soon as they start to fix it, and when a search works. */
+    @Test
+    void searchProblemClears()
+    {
+        openCity();
+        search("HAMM3R");
+        page.keyboard().type("H");   // the failed search is selected, so this replaces it
+        assertEquals("H", page.inputValue("#q"));
+        assertNoSearchProblem("typing");
+
+        search("");
+        assertThat(page.locator("#problem")).isVisible();
+        page.evaluate("() => { document.getElementById('q').value = 'HAMMER'; }");   // no input event
+        page.press("#q", "Enter");
+        assertEquals("813358", cardNumber());
+        assertNoSearchProblem("a search that works");
+    }
+
+    private void assertNoSearchProblem(String after)
+    {
+        assertEquals("", page.textContent("#problem"), after);
+        assertFalse(page.isVisible("#problem"), after);
+        assertEquals("false", page.getAttribute("#q", "aria-invalid"), after);
+    }
+
+    @Test
+    void searchProblemFitsOnAPhone()
+    {
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.REDUCE)
+                           .setViewportSize(320, 568).setIsMobile(true).setHasTouch(true));
+        openCity();
+        search("HAMM3R");
+
+        BoundingBox problem = page.locator("#problem").boundingBox(), bar = page.locator("#bar").boundingBox();
+        assertTrue(problem.x >= 0 && problem.x + problem.width <= 320, "off the side: " + problem.x + " + " + problem.width);
+        assertTrue(problem.y >= 0 && problem.y + problem.height <= bar.y, "it covers the controls");
+    }
+
+    /**
+     * WCAG 1.4.3: text has 4.5:1 contrast, or 3:1 if it's large, whatever is behind it. Most of the text is drawn over
+     * the city, and the visitor can move a lit window under any of it.
+     */
+    @Test
+    void textStandsOutFromTheCity() throws IOException
+    {
+        openCity();
+        assertReadable("the opening and the hint");
+        // Not real rain: in software it keeps the GPU so busy that screenshots time out.
+        page.evaluate("() => { document.getElementById('rainStats').textContent = '400 lookups · 6 found words (1.5%)'; }");
+        assertReadable("the rain's stats");
+        search("HAMM3R");
+        assertReadable("a failed search");
+        search("999999");
+        assertReadable("an empty lot");
+
+        newContext(new Browser.NewContextOptions().setReducedMotion(ReducedMotion.REDUCE)
+                           .setViewportSize(390, 844).setIsMobile(true).setHasTouch(true));
+        openCity();
+        assertReadable("a phone");
+    }
+
+    /** Every line of text on the page: its colour, the contrast it needs and where it is. */
+    private static final String LINES = """
+            () => {
+              const lines = [];
+              const add = (text, style, { x, y, width, height }) => {
+                if (!width || !height) return;
+                const [r, g, b] = style.color.match(/[\\d.]+/g).map(Number);
+                lines.push({ text, r, g, b, needs: parseFloat(style.fontSize) >= 24 ? 3 : 4.5, x, y, width, height });
+              };
+              const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+              while (texts.nextNode()) {
+                const range = document.createRange();
+                range.selectNodeContents(texts.currentNode);
+                const text = texts.currentNode.textContent.trim();
+                if (text) for (const box of range.getClientRects()) add(text, getComputedStyle(texts.currentNode.parentElement), box);
+              }
+              const q = document.getElementById('q');
+              if (!q.value) add(q.placeholder, getComputedStyle(q, '::placeholder'), q.getBoundingClientRect());
+              return lines;
+            }""";
+
+    /**
+     * Checks the text over the city as it is, and over plain white. White is the worst there can be behind the text's
+     * dark backing. Without a backing it isn't: grey text stands out from white, but not from an orange window.
+     */
+    private void assertReadable(String view) throws IOException
+    {
+        page.evaluate("() => document.activeElement.blur()");   // no blinking caret between two screenshots
+        assertEquals(List.of(), faintLines(), view + ": too faint over the city");
+        ElementHandle white = page.addStyleTag(new Page.AddStyleTagOptions()
+                .setContent("#city { background: white; } canvas { visibility: hidden; }"));
+        assertEquals(List.of(), faintLines(), view + ": too faint over white");
+        white.evaluate("style => style.remove()");
+    }
+
+    /**
+     * The lines of text with too little contrast. Each line's colour is compared with the pixels its letters cover and
+     * touch, taken from a screenshot with the text hidden. 95% of them have to pass, since the tips of the card's number
+     * stick out of its box.
+     */
+    @SuppressWarnings("unchecked")
+    private List<String> faintLines() throws IOException
+    {
+        List<Map<String, Object>> lines = (List<Map<String, Object>>) page.evaluate(LINES);
+        assertFalse(lines.isEmpty(), "no text");
+        BufferedImage shown = screenshot();
+        ElementHandle hidden = page.addStyleTag(new Page.AddStyleTagOptions()
+                .setContent("*, ::placeholder { color: transparent !important; }"));
+        BufferedImage behind = screenshot();
+        hidden.evaluate("style => style.remove()");
+
+        List<String> faint = new ArrayList<>();
+        for( Map<String, Object> line : lines )
+        {
+            double colour = luminance(number(line, "r"), number(line, "g"), number(line, "b"));
+            List<Double> contrasts = new ArrayList<>();
+            int left = Math.max(1, (int) number(line, "x")), top = Math.max(0, (int) number(line, "y"));
+            int right = Math.min(behind.getWidth() - 1, left + (int) number(line, "width"));
+            int bottom = Math.min(behind.getHeight(), top + (int) number(line, "height"));
+            for( int y = top; y < bottom; y++ )
+            {
+                for( int x = left; x < right; x++ )
+                {
+                    if( contrast(luminance(shown, x, y), luminance(behind, x, y)) < 1.3 ) continue;   // not part of a letter
+                    for( int next = x - 1; next <= x + 1; next++ ) contrasts.add(contrast(colour, luminance(behind, next, y)));
+                }
+            }
+            contrasts.sort(null);
+            double worst = contrasts.isEmpty() ? 1 : contrasts.get(contrasts.size() / 20);
+            if( worst < number(line, "needs") ) faint.add("%s: %.2f:1".formatted(line.get("text"), worst));
+        }
+        return faint;
+    }
+
+    private BufferedImage screenshot() throws IOException
+    {
+        return ImageIO.read(new ByteArrayInputStream(page.screenshot()));
+    }
+
+    private static double number(Map<String, Object> line, String key)
+    {
+        return ((Number) line.get(key)).doubleValue();
+    }
+
+    private static double luminance(BufferedImage image, int x, int y)
+    {
+        int rgb = image.getRGB(x, y);
+        return luminance(rgb >> 16 & 0xff, rgb >> 8 & 0xff, rgb & 0xff);
+    }
+
+    /** WCAG's relative luminance of a colour whose channels are 0-255. */
+    private static double luminance(double r, double g, double b)
+    {
+        return 0.2126 * linear(r / 255) + 0.7152 * linear(g / 255) + 0.0722 * linear(b / 255);
+    }
+
+    private static double linear(double channel)
+    {
+        return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+    }
+
+    /** WCAG's contrast ratio, 1 to 21. */
+    private static double contrast(double a, double b)
+    {
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     }
 
     // ---- Rain, lightning and thunder ----

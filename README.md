@@ -73,6 +73,9 @@ once, without a reload). The page draws a frame only when something changes, and
 without a change, so an idle city costs nothing. Any dictionary works: buildings can have any number of storeys, and
 without MANNER (314458) the page opens on the tallest tower.
 
+Screen readers read out the buildings you choose, and why a search failed. Text over the city has a dark backing, so it
+keeps WCAG AA contrast (1.4.3) even with a lit window behind it.
+
 `index.html` asks for the dictionary and every module up front, rather than letting the browser find them one import
 at a time. If you add or remove an import, or a new three.js does, `CityPageTest` fails and lists the modules that
 `index.html`'s `modulepreload` links should name.
@@ -85,10 +88,10 @@ at a time. If you add or remove an import, or a new three.js does, `CityPageTest
   CI runs it against the image it then publishes, together with `CityPageIT` (`-Pbrowser-tests`).
 - `CityPageIT` drives the city page in headless Chromium with [Playwright](https://playwright.dev/java/): it loads
   and draws 13,947 buildings with no console errors, search agrees with the API (TABLET is 012250), the error and
-  no-dictionary messages, the phone layout, the rain and the flash limit. It also unit-tests the page's modules by
-  importing them into the page, so there's no Node. Playwright's driver jar is 220 MB, so the test and the
-  dependency are in the `browser-tests` Maven profile, and `mvn verify`, the Dockerfile and the other CI jobs never
-  download it. Install Chromium once, then run it against a running app or against the image:
+  no-dictionary messages, the phone layout, the rain, the flash limit, and what screen readers hear. It also
+  unit-tests the page's modules by importing them into the page, so there's no Node. Playwright's driver jar is
+  220 MB, so the test and the dependency are in the `browser-tests` Maven profile, and `mvn verify`, the Dockerfile
+  and the other CI jobs never download it. Install Chromium once, then run it against a running app or against the image:
   ```
   mvn -Pbrowser-tests test-compile exec:java -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.classpathScope=test -Dexec.args="install chromium"
   mvn -Pbrowser-tests test-compile failsafe:integration-test failsafe:verify -Dit.test=CityPageIT -Dcombo.url=http://localhost:8080
