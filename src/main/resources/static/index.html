@@ -50,11 +50,14 @@
 <link rel="modulepreload" href="/webjars/three/examples/jsm/lines/LineSegmentsGeometry.js">
 <style>
   /* Warm is words, cool is numbers, everywhere on the page. */
-  :root { --warm: #ffb15c; --cool: #a9c2ff; --ink: #d9dde6; --dim: #6c7690; --line: #2a3245; --panel: #0b0f18; }
+  :root { --warm: #ffb15c; --cool: #a9c2ff; --ink: #d9dde6; --dim: #7f8aa5; --line: #2a3245; --panel: #0b0f18; }
   html, body { margin: 0; height: 100%; background: #04060b; overflow: hidden; }
   body { font: 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
   canvas { display: block; touch-action: none; }
   #city { position: fixed; inset: 0; }
+  /* Text over the city has a dark backing with soft edges: behind it there may be a lit window or lightning. */
+  #card :is(div, li), #rainStats:not(:empty), #hint { background: #04060be6; box-shadow: 0 0 4px 3px #04060be6; }
+  #card :is(div, li) { width: fit-content; }
   .cond { font-family: "DIN Condensed", "Avenir Next Condensed", "Arial Narrow", sans-serif; }
   #card { position: fixed; left: 28px; top: 22px; pointer-events: none; }
   #card .num { font-size: 92px; line-height: .9; color: var(--cool); letter-spacing: 2px; }
@@ -71,12 +74,15 @@
   #bar { position: fixed; left: 28px; bottom: 22px; display: flex; gap: 10px; align-items: center; }
   #q { background: var(--panel); border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: 15px;
        padding: 8px 10px; width: 210px; text-transform: uppercase; letter-spacing: 2px; }
+  #q::placeholder { color: var(--dim); opacity: 1; }
   #q:focus { outline: 1px solid var(--cool); }
+  #problem { position: absolute; left: 0; bottom: calc(100% + 8px); }
+  #problem:not(:empty) { padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); }
   button { background: var(--panel); border: 1px solid var(--line); color: var(--ink); font: inherit;
            padding: 8px 12px; cursor: pointer; }
   button[aria-pressed="true"] { border-color: var(--cool); color: var(--cool); }
   #rainStats { color: var(--dim); min-width: 260px; }
-  #hint { position: fixed; right: 22px; bottom: 22px; color: #4c556b; text-align: right; }
+  #hint { position: fixed; right: 22px; bottom: 22px; color: var(--dim); text-align: right; }
   /* The hint is for getting started. Once the rain has been on, its stats line needs the room. */
   body:has(#rainStats:not(:empty)) #hint { display: none; }
   #tip { position: fixed; pointer-events: none; padding: 3px 6px; background: #04060bcc; border: 1px solid var(--line);
@@ -98,11 +104,14 @@
 </head>
 <body data-state="loading">
 <div id="city"></div>
-<div id="card" aria-live="polite"></div>
+<!-- Silent until the visitor chooses a building: main.js turns it on. -->
+<div id="card" aria-live="off"></div>
 <div id="status" role="status">Loading the dictionary…</div>
 <div id="bar">
   <input id="q" placeholder="word or number" aria-label="Find a word or a number"
+         aria-describedby="problem" aria-invalid="false"
          autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+  <div id="problem" role="alert"></div>
   <button id="rain" type="button" aria-pressed="false">rain: simulated k6</button>
   <button id="thunder" type="button" aria-pressed="false">thunder</button>
   <span id="rainStats" aria-live="off"></span>

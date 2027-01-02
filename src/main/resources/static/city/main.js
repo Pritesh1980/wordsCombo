@@ -69,12 +69,15 @@ async function start() {
   body.dataset.state = 'ready';
 
   const { camera, controls, renderer } = view;
-  const card = createCard(document.getElementById('card'));
+  const cardElement = document.getElementById('card');
+  const card = createCard(cardElement);
   const flights = createFlights(camera, controls, { reducedMotion: motion.matches });
 
   // The opening flight waits 1.4 s. If the visitor searches or picks a building first, their choice wins.
   let opening = null;
-  function skipOpening() {
+  /** Call before showing what the visitor chose. Screen readers read the card out from then on, not the opening's. */
+  function visitorChose() {
+    cardElement.setAttribute('aria-live', 'polite');
     if (opening === null) return;
     clearTimeout(opening);
     opening = null;
@@ -96,16 +99,23 @@ async function start() {
     flights.viewNumber(number, index === undefined ? 0 : buildings.heightOf(index));
   }
 
-  // ---- search: a 6-letter word or a 6-digit number; anything else is selected for retyping
-  const q = document.getElementById('q');
+  // ---- search: a 6-letter word or a 6-digit number; anything else is selected for retyping, and the page says why
+  const q = document.getElementById('q'), problem = document.getElementById('problem');
+  function setProblem(text) {
+    problem.textContent = text;   // a new text node even for the same text, so a second try is read out too
+    q.setAttribute('aria-invalid', String(text !== ''));
+  }
+  q.addEventListener('input', () => setProblem(''));
   q.addEventListener('keydown', event => {
     if (event.key !== 'Enter') return;
     const number = parseQuery(q.value);
     if (number === null) {
+      setProblem('Search needs 6 letters (A to Z) or 6 digits.');
       q.select();
       return;
     }
-    skipOpening();
+    setProblem('');
+    visitorChose();
     goTo(number);
     if (matchMedia('(pointer: coarse)').matches) q.blur();   // put the phone keyboard away to see the city
   });
@@ -138,7 +148,7 @@ async function start() {
                 && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= CLICK_SLOP;
     press = null;
     if (!tap) return;
-    skipOpening();
+    visitorChose();
     const index = pick(event.clientX, event.clientY);
     select(index === null ? null : city.numbers[index]);
   });
