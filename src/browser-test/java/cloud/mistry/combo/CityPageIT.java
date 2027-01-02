@@ -675,7 +675,7 @@ class CityPageIT
 
     /**
      * WCAG 1.4.3: text has 4.5:1 contrast, or 3:1 if it's large, whatever is behind it. Most of the text is drawn over
-     * the city, where a lit window or lightning can be nearly white, so this puts plain white there.
+     * the city, and the visitor can move a lit window under any of it.
      */
     @Test
     void textStandsOutFromTheCity() throws IOException
@@ -718,22 +718,34 @@ class CityPageIT
             }""";
 
     /**
-     * Compares each line's colour with the pixels its letters cover and touch, taken from a screenshot with the text
-     * hidden and white in place of the city. 95% of them have to pass, since the number's tips stick out of its box.
+     * Checks the text over the city as it is, and over plain white. White is the worst there can be behind the text's
+     * dark backing. Without a backing it isn't: grey text stands out from white, but not from an orange window.
      */
-    @SuppressWarnings("unchecked")
     private void assertReadable(String view) throws IOException
     {
-        page.evaluate("() => document.activeElement.blur()");   // no blinking caret between the two screenshots
-        List<Map<String, Object>> lines = (List<Map<String, Object>>) page.evaluate(LINES);
+        page.evaluate("() => document.activeElement.blur()");   // no blinking caret between two screenshots
+        assertEquals(List.of(), faintLines(), view + ": too faint over the city");
         ElementHandle white = page.addStyleTag(new Page.AddStyleTagOptions()
                 .setContent("#city { background: white; } canvas { visibility: hidden; }"));
+        assertEquals(List.of(), faintLines(), view + ": too faint over white");
+        white.evaluate("style => style.remove()");
+    }
+
+    /**
+     * The lines of text with too little contrast. Each line's colour is compared with the pixels its letters cover and
+     * touch, taken from a screenshot with the text hidden. 95% of them have to pass, since the tips of the card's number
+     * stick out of its box.
+     */
+    @SuppressWarnings("unchecked")
+    private List<String> faintLines() throws IOException
+    {
+        List<Map<String, Object>> lines = (List<Map<String, Object>>) page.evaluate(LINES);
+        assertFalse(lines.isEmpty(), "no text");
         BufferedImage shown = screenshot();
         ElementHandle hidden = page.addStyleTag(new Page.AddStyleTagOptions()
                 .setContent("*, ::placeholder { color: transparent !important; }"));
         BufferedImage behind = screenshot();
         hidden.evaluate("style => style.remove()");
-        white.evaluate("style => style.remove()");
 
         List<String> faint = new ArrayList<>();
         for( Map<String, Object> line : lines )
@@ -755,8 +767,7 @@ class CityPageIT
             double worst = contrasts.isEmpty() ? 1 : contrasts.get(contrasts.size() / 20);
             if( worst < number(line, "needs") ) faint.add("%s: %.2f:1".formatted(line.get("text"), worst));
         }
-        assertFalse(lines.isEmpty(), view + ": no text");
-        assertEquals(List.of(), faint, view + ": too faint");
+        return faint;
     }
 
     private BufferedImage screenshot() throws IOException
